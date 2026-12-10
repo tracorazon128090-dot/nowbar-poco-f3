@@ -1,0 +1,210 @@
+package com.sweet.nowbar.xposed
+
+import android.content.BroadcastReceiver
+import android.content.Context
+import android.content.Intent
+import android.content.IntentFilter
+import android.graphics.PixelFormat
+import android.os.BatteryManager
+import android.os.Build
+import android.os.Handler
+import android.os.Looper
+import android.view.Gravity
+import android.view.View
+import android.view.WindowManager
+import com.sweet.nowbar.model.NowBarActions
+import com.sweet.nowbar.model.NowBarCard
+import de.robv.android.xposed.IXposedHookLoadPackage
+import de.robv.android.xposed.XC_MethodHook
+import de.robv.android.xposed.XposedBridge
+import de.robv.android.xposed.XposedHelpers
+import de.robv.android.xposed.callbacks.XC_LoadPackage
+
+class NowBarModule : IXposedHookLoadPackage {
+
+    private var pillView: NowBarPillView? = null
+    private var windowManager: WindowManager? = null
+    private var isKeyguardShowing = false
+    private var moduleEnabled = true
+    private var showOnHome = true
+
+    override fun handleLoadPackage(lpparam: XC_LoadPackage.LoadPackageParam) {
+        if (lpparam.packageName != "com.android.systemui") return
+        XposedBridge.log("NowBar: Loaded inside com.android.systemui")
+
+        hookSystemUIStart(lpparam.classLoader)
+        hookKeyguardState(lpparam.classLoader)
+    }
+
+    private fun hookSystemUIStart(classLoader: ClassLoader) {
+        val candidates = listOf(
+            "com.android.systemui.SystemUIApplication",
+            "com.android.systemui.statusbar.phone.CentralSurfacesImpl"
+        )
+        for (className in candidates) {
+            try {
+                val clazz = XposedHelpers.findClassIfExists(className, classLoader) ?: continue
+                val methodName = if (className.endsWith("SystemUIApplication")) "onCreate" else "start"
+                XposedHelpers.findAndHookMethod(clazz, methodName, object : XC_MethodHook() {
+                    override fun afterHookedMethod(param: MethodHookParam) {
+                        val ctx = when (val obj = param.thisObject) {
+                            is Context -> obj
+                            else -> runCatching {
+                                XposedHelpers.getObjectField(obj, "mContext") as? Context
+                            }.getOrNull()
+                        } ?: return
+                        Handler(Looper.getMainLooper()).post {
+                            attachOverlay(ctx.applicationContext)
+                        }
+                    }
+                })
+                XposedBridge.log("NowBar: Hooked $className.$methodName")
+                break
+            } catch (t: Throwable) {
+                XposedBridge.log("NowBar: Failed hook $className: ${t.message}")
+            }
+        }
+    }
+
+    private fun hookKeyguardState(classLoader: ClassLoader) {
+        try {
+            val clazz = XposedHelpers.findClassIfExists(
+                "com.android.systemui.statusbar.policy.KeyguardStateControllerImpl",
+                classLoader
+            ) ?: return
+
+            XposedHelpers.findAndHookMethod(
+                clazz,
+                "notifyKeyguardChanged",
+                object : XC_MethodHook() {
+                    override fun afterHookedMethod(param: MethodHookParam) {
+                        val showing = runCatching {
+                            XposedHelpers.getBooleanField(param.thisObject, "mShowing")
+                        }.getOrDefault(false)
+                        if (isKeyguardShowing != showing) {
+                            isKeyguardShowing = showing
+                            Handler(Looper.getMainLooper()).post { updateVisibility() }
+                        }
+                    }
+                }
+            )
+            XposedBridge.log("NowBar: Hooked KeyguardStateControllerImpl")
+        } catch (t: Throwable) {
+            XposedBridge.log("NowBar: KeyguardState hook skipped: ${t.message}")
+        }
+    }
+
+    private fun attachOverlay(context: Context) {
+        if (pillView != null) return
+        try {
+            val wm = context.getSystemService(Context.WINDOW_SERVICE) as WindowManager
+            val view = NowBarPillView(context)
+            val lp = WindowManager.LayoutParams(
+                WindowManager.LayoutParams.WRAP_CONTENT,
+                WindowManager.LayoutParams.WRAP_CONTENT,
+                WindowManager.LayoutParams.TYPE_NAVIGATION_BAR_PANEL,
+                WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or
+                    WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN or
+                    WindowManager.LayoutParams.FLAG_SHOW_WHEN_LOCKED,
+                PixelFormat.TRANSLUCENT
+            ).apply {
+                gravity = Gravity.BOTTOM or Gravity.CENTER_HORIZONTAL
+                y = 140
+            }
+
+            wm.addView(view, lp)
+            windowManager = wm
+            pillView = view
+            registerReceivers(context)
+            XposedBridge.log("NowBar: Overlay attached cleanly")
+        } catch (t: Throwable) {
+            XposedBridge.log("NowBar: Overlay attach error: ${t.message}")
+        }
+    }
+
+    private fun registerReceivers(context: Context) {
+        val filter = IntentFilter().apply {
+            addAction(Intent.ACTION_BATTERY_CHANGED)
+            addAction(NowBarActions.ACTION_MEDIA_UPDATE)
+            addAction(NowBarActions.ACTION_TIMER_UPDATE)
+            addAction(NowBarActions.ACTION_SETTINGS_CHANGED)
+        }
+
+        val receiver = object : BroadcastReceiver() {
+            override fun onReceive(ctx: Context, intent: Intent) {
+                val view = pillView ?: return
+                when (intent.action) {
+                    Intent.ACTION_BATTERY_CHANGED -> {
+                        val status = intent.getIntExtra(BatteryManager.EXTRA_STATUS, -1)
+                        val isCharging = status == BatteryManager.BATTERY_STATUS_CHARGING ||
+                            status == BatteryManager.BATTERY_STATUS_FULL
+                        if (!isCharging) {
+                            view.removeCard("charging")
+                            return
+                        }
+                        val level = intent.getIntExtra(BatteryManager.EXTRA_LEVEL, 0)
+                        val scale = intent.getIntExtra(BatteryManager.EXTRA_SCALE, 100).coerceAtLeast(1)
+                        val pct = (level * 100) / scale
+                        val plugged = intent.getIntExtra(BatteryManager.EXTRA_PLUGGED, 0)
+                        val isFast = plugged == BatteryManager.BATTERY_PLUGGED_AC
+                        val text = if (pct >= 100) "Full" else if (isFast) "Turbo" else "Charging"
+                        view.updateCard(NowBarCard.Charging(pct, true, isFast, text))
+                    }
+
+                    NowBarActions.ACTION_MEDIA_UPDATE -> {
+                        val active = intent.getBooleanExtra(NowBarActions.EXTRA_ACTIVE, false)
+                        if (!active) {
+                            view.removeCard("media")
+                            return
+                        }
+                        view.updateCard(
+                            NowBarCard.Media(
+                                title = intent.getStringExtra(NowBarActions.EXTRA_TITLE) ?: "",
+                                artist = intent.getStringExtra(NowBarActions.EXTRA_ARTIST) ?: "",
+                                isPlaying = intent.getBooleanExtra(NowBarActions.EXTRA_IS_PLAYING, false),
+                                packageName = intent.getStringExtra(NowBarActions.EXTRA_PACKAGE) ?: ""
+                            )
+                        )
+                    }
+
+                    NowBarActions.ACTION_TIMER_UPDATE -> {
+                        val active = intent.getBooleanExtra(NowBarActions.EXTRA_ACTIVE, false)
+                        if (!active) {
+                            view.removeCard("timer")
+                            return
+                        }
+                        view.updateCard(
+                            NowBarCard.Timer(
+                                label = intent.getStringExtra(NowBarActions.EXTRA_LABEL) ?: "Timer",
+                                remainingText = intent.getStringExtra(NowBarActions.EXTRA_REMAINING) ?: "",
+                                isRunning = intent.getBooleanExtra(NowBarActions.EXTRA_IS_PLAYING, true),
+                                packageName = intent.getStringExtra(NowBarActions.EXTRA_PACKAGE) ?: ""
+                            )
+                        )
+                    }
+
+                    NowBarActions.ACTION_SETTINGS_CHANGED -> {
+                        moduleEnabled = intent.getBooleanExtra(NowBarActions.EXTRA_ENABLED, true)
+                        showOnHome = intent.getBooleanExtra(NowBarActions.EXTRA_SHOW_ON_HOME, true)
+                        updateVisibility()
+                    }
+                }
+            }
+        }
+
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            context.registerReceiver(receiver, filter, Context.RECEIVER_EXPORTED)
+        } else {
+            context.registerReceiver(receiver, filter)
+        }
+    }
+
+    private fun updateVisibility() {
+        val view = pillView ?: return
+        val shouldShow = moduleEnabled && (isKeyguardShowing || showOnHome)
+        view.setAllowedVisible(shouldShow)
+        if (!isKeyguardShowing) {
+            view.collapse()
+        }
+    }
+}
