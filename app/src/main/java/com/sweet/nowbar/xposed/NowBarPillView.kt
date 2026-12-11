@@ -435,6 +435,8 @@ class NowBarPillView(context: Context) : FrameLayout(context) {
 
     fun getCardCount(): Int = cards.size
 
+    fun hasNonChargingCard(): Boolean = cards.any { it !is NowBarCard.Charging }
+
     fun setPrivacyLocked(locked: Boolean) {
         if (isPrivacyLocked != locked) {
             isPrivacyLocked = locked

@@ -304,6 +304,7 @@ class NowBarModule : IXposedHookLoadPackage {
                         }
                         runCatching { wm.updateViewLayout(this, lp) }
                     }
+                    applyWindowPosition()
                     if (!isKeyguardShowing && showOnHome) {
                         if (expanded) {
                             mainHandler.removeCallbacks(smartPeekClearRunnable)
@@ -612,6 +613,11 @@ class NowBarModule : IXposedHookLoadPackage {
                 lp.gravity = Gravity.BOTTOM or Gravity.CENTER_HORIZONTAL
                 lp.x = lockX
                 lp.y = lockY
+            } else if (statusBarPill) {
+                val density = view.resources.displayMetrics.density
+                lp.gravity = Gravity.TOP or Gravity.CENTER_HORIZONTAL
+                lp.x = 0
+                lp.y = if (isCardExpanded) (40 * density).toInt() else (4 * density).toInt()
             } else {
                 lp.gravity = if (homeTop) {
                     Gravity.TOP or Gravity.CENTER_HORIZONTAL
@@ -671,7 +677,7 @@ class NowBarModule : IXposedHookLoadPackage {
         val isAodOrOff = !displayOn || ((isDozing || dozeAmount > 0.5f) && dispState != Display.STATE_ON)
 
         val isRealLockScreen = isKeyguardShowing && !isAodOrOff && !isKeyguardOccluded && statusBarState != 2
-        val isUnlockedStatusBar = !isKeyguardShowing && !isAodOrOff && statusBarPill && view.getCardCount() > 0
+        val isUnlockedStatusBar = !isKeyguardShowing && !isAodOrOff && statusBarPill && view.hasNonChargingCard()
         val isSmartUnlocked = !isKeyguardShowing && !isAodOrOff && showOnHome &&
             (isCardExpanded || SystemClock.elapsedRealtime() < smartPeekUntilMs)
 
