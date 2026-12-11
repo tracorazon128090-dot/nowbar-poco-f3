@@ -112,6 +112,7 @@ class NowBarPillView(context: Context) : FrameLayout(context) {
         typeface = Typeface.create("sans-serif-medium", Typeface.NORMAL)
         maxLines = 1
         ellipsize = TextUtils.TruncateAt.END
+        textAlignment = View.TEXT_ALIGNMENT_VIEW_START
         maxWidth = dp(175)
     }
 
@@ -120,6 +121,7 @@ class NowBarPillView(context: Context) : FrameLayout(context) {
         setTextSize(TypedValue.COMPLEX_UNIT_SP, 11.5f)
         maxLines = 1
         ellipsize = TextUtils.TruncateAt.END
+        textAlignment = View.TEXT_ALIGNMENT_VIEW_START
         maxWidth = dp(175)
     }
 
@@ -154,10 +156,10 @@ class NowBarPillView(context: Context) : FrameLayout(context) {
     private val expandedInfoText = TextView(context).apply {
         setTextColor(Color.parseColor("#E6FFFFFF"))
         setTextSize(TypedValue.COMPLEX_UNIT_SP, 12.5f)
-        maxLines = 4
+        maxLines = 3
         ellipsize = TextUtils.TruncateAt.END
         gravity = Gravity.CENTER
-        setPadding(dp(4), 0, dp(4), dp(8))
+        setPadding(dp(4), 0, dp(4), dp(4))
         visibility = View.GONE
     }
 
@@ -546,25 +548,46 @@ class NowBarPillView(context: Context) : FrameLayout(context) {
                 waveformView.setPlaying(false)
                 waveformView.visibility = View.GONE
                 quickPlayBtn.visibility = View.GONE
-                mediaProgressRow.visibility = View.GONE
                 val radius = dp(if (isExpanded) 26 else 32).toFloat()
-                container.background = createChargingProgressBackground(card.level, radius)
+                if (isExpanded) {
+                    container.background = createPillBackground(true, Color.parseColor("#FF14161D"))
+                    mediaProgressBar.progress = (card.level * 10).coerceIn(0, 1000)
+                    mediaTimeText.text = "${card.level}%"
+                    mediaProgressRow.visibility = View.VISIBLE
+                } else {
+                    container.background = createChargingProgressBackground(card.level, radius)
+                    mediaProgressRow.visibility = View.GONE
+                }
                 val compactMetrics = listOf(card.wattText, card.timeLeftText).filter { it.isNotBlank() }.joinToString(" · ")
                 compactTitle.text = "${card.level}% ${card.statusText}"
                 compactSub.text = if (isExpanded) "تفاصيل الشحن" else compactMetrics.ifBlank { "Battery" }
                 compactSub.visibility = View.VISIBLE
 
-                val fullDetails = listOfNotNull(
-                    card.wattText.takeIf { it.isNotBlank() },
-                    card.voltageText.takeIf { it.isNotBlank() },
-                    card.currentMaText.takeIf { it.isNotBlank() },
-                    card.tempText.takeIf { it.isNotBlank() },
-                    card.timeLeftText.takeIf { it.isNotBlank() }
-                ).joinToString("  •  ")
+                val metricsLine = listOf(
+                    card.wattText,
+                    card.voltageText,
+                    card.currentMaText,
+                    card.tempText
+                ).filter { it.isNotBlank() }.joinToString(" • ")
+                val fullDetails = listOf(metricsLine, card.timeLeftText)
+                    .filter { it.isNotBlank() }
+                    .joinToString("\n")
                 expandedInfoText.text = fullDetails
                 expandedInfoText.visibility = if (fullDetails.isNotBlank()) View.VISIBLE else View.GONE
 
                 controlsRow.removeAllViews()
+                if (cards.size > 1) {
+                    controlsRow.addView(createTextChip("‹") {
+                        closeReplyBox()
+                        currentIndex = (currentIndex - 1 + cards.size) % cards.size
+                        animateCardSwitch(false)
+                    })
+                    controlsRow.addView(createTextChip("›") {
+                        closeReplyBox()
+                        currentIndex = (currentIndex + 1) % cards.size
+                        animateCardSwitch(true)
+                    })
+                }
                 if (!wasChargingActive) {
                     wasChargingActive = true
                     playChargingPop()
