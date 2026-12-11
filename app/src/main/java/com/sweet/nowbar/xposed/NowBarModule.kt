@@ -43,6 +43,7 @@ class NowBarModule : IXposedHookLoadPackage {
     private var smartPeekUntilMs = 0L
     private var isCardExpanded = false
     private var isReplyFocusActive = false
+    private var wasImeVisible = false
     private var hideLockContent = true
     private var lastUserActivityMs = 0L
     private var wasChargingPlugged = false
@@ -237,6 +238,7 @@ class NowBarModule : IXposedHookLoadPackage {
                         }
                         lp.softInputMode = WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE
                         if (needsFocus) {
+                            wasImeVisible = false
                             val imeBottom = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
                                 rootWindowInsets?.getInsets(WindowInsets.Type.ime())?.bottom ?: 0
                             } else 0
@@ -248,6 +250,7 @@ class NowBarModule : IXposedHookLoadPackage {
                             }
                             runCatching { wm.updateViewLayout(this, lp) }
                         } else {
+                            wasImeVisible = false
                             runCatching { wm.updateViewLayout(this, lp) }
                             applyWindowPosition()
                         }
@@ -258,6 +261,7 @@ class NowBarModule : IXposedHookLoadPackage {
                         if (isReplyFocusActive) {
                             val imeBottom = insets.getInsets(WindowInsets.Type.ime()).bottom
                             if (imeBottom > 0) {
+                                wasImeVisible = true
                                 val lp = windowParams
                                 val isBottom = isKeyguardShowing || !homeTop
                                 if (lp != null && isBottom) {
@@ -267,6 +271,9 @@ class NowBarModule : IXposedHookLoadPackage {
                                         runCatching { wm.updateViewLayout(v, lp) }
                                     }
                                 }
+                            } else if (wasImeVisible) {
+                                wasImeVisible = false
+                                v.post { closeReplyBox() }
                             }
                         }
                         insets
@@ -331,6 +338,8 @@ class NowBarModule : IXposedHookLoadPackage {
                 WindowManager.LayoutParams.WRAP_CONTENT,
                 2024, // TYPE_NAVIGATION_BAR_PANEL (system window inside SystemUI)
                 WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or
+                    WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL or
+                    WindowManager.LayoutParams.FLAG_WATCH_OUTSIDE_TOUCH or
                     WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN or
                     WindowManager.LayoutParams.FLAG_SHOW_WHEN_LOCKED,
                 PixelFormat.TRANSLUCENT
@@ -650,6 +659,7 @@ class NowBarModule : IXposedHookLoadPackage {
         applyWindowPosition()
         view.setAllowedVisible(shouldShow)
         if (!shouldShow) {
+            view.closeReplyBox()
             view.collapse()
         }
     }

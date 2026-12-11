@@ -335,6 +335,10 @@ class NowBarPillView(context: Context) : FrameLayout(context) {
         addView(container, mainLp)
 
         setOnTouchListener { _, event ->
+            if (event.actionMasked == MotionEvent.ACTION_OUTSIDE) {
+                closeReplyBox()
+                return@setOnTouchListener false
+            }
             if (isDraggingPosition) {
                 when (event.actionMasked) {
                     MotionEvent.ACTION_MOVE -> {
@@ -466,6 +470,9 @@ class NowBarPillView(context: Context) : FrameLayout(context) {
 
     private fun toggleExpanded() {
         val expanding = !isExpanded
+        if (!expanding) {
+            closeReplyBox()
+        }
         TransitionManager.beginDelayedTransition(this, buildMorphTransition(expanding))
         isExpanded = expanding
         onExpandedChanged?.invoke(expanding)
@@ -481,13 +488,14 @@ class NowBarPillView(context: Context) : FrameLayout(context) {
             .start()
     }
 
-    private fun closeReplyBox() {
+    fun closeReplyBox() {
         if (replyRow.visibility == View.VISIBLE) {
             replyRow.visibility = View.GONE
             replyInput.setText("")
             val imm = context.getSystemService(Context.INPUT_METHOD_SERVICE) as? InputMethodManager
             imm?.hideSoftInputFromWindow(replyInput.windowToken, 0)
             onFocusRequested?.invoke(false)
+            scheduleAutoCollapseIfExpanded()
         }
     }
 
