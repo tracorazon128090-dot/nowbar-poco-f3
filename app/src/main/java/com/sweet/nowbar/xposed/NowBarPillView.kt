@@ -41,6 +41,7 @@ class NowBarPillView(context: Context) : FrameLayout(context) {
     private var currentIndex = 0
     private var isExpanded = false
     private var allowedVisible = true
+    private var wasChargingActive = false
 
     private val autoCollapseHandler = Handler(Looper.getMainLooper())
     private val autoCollapseRunnable = Runnable { collapse() }
@@ -104,6 +105,10 @@ class NowBarPillView(context: Context) : FrameLayout(context) {
         maxWidth = dp(175)
     }
 
+    private val waveformView = NowBarWaveformView(context).apply {
+        visibility = View.GONE
+    }
+
     private val quickPlayBtn = ImageView(context).apply {
         scaleType = ImageView.ScaleType.CENTER_INSIDE
         setPadding(dp(6), dp(6), dp(6), dp(6))
@@ -158,7 +163,7 @@ class NowBarPillView(context: Context) : FrameLayout(context) {
                     (currentIndex - 1 + cards.size) % cards.size
                 }
                 scheduleAutoCollapseIfExpanded()
-                render()
+                animateCardSwitch(forward)
                 return true
             }
             return false
@@ -169,6 +174,7 @@ class NowBarPillView(context: Context) : FrameLayout(context) {
         val artLp = LinearLayout.LayoutParams(dp(34), dp(34)).apply { marginEnd = dp(10) }
         val badgeLp = LinearLayout.LayoutParams(dp(34), dp(34)).apply { marginEnd = dp(10) }
         val textLp = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
+        val waveLp = LinearLayout.LayoutParams(dp(18), dp(16)).apply { marginStart = dp(8) }
         val playLp = LinearLayout.LayoutParams(dp(30), dp(30)).apply { marginStart = dp(8) }
 
         textColumn.addView(compactTitle)
@@ -177,6 +183,7 @@ class NowBarPillView(context: Context) : FrameLayout(context) {
         compactRow.addView(artView, artLp)
         compactRow.addView(iconBadge, badgeLp)
         compactRow.addView(textColumn, textLp)
+        compactRow.addView(waveformView, waveLp)
         compactRow.addView(quickPlayBtn, playLp)
         compactRow.addView(dotsIndicator)
 
@@ -266,13 +273,47 @@ class NowBarPillView(context: Context) : FrameLayout(context) {
         }
     }
 
+    private fun animateCardSwitch(forward: Boolean) {
+        val shift = dp(if (forward) -18 else 18).toFloat()
+        container.animate()
+            .translationX(shift)
+            .alpha(0.35f)
+            .setDuration(110L)
+            .withEndAction {
+                render()
+                container.translationX = -shift
+                container.animate()
+                    .translationX(0f)
+                    .alpha(1f)
+                    .setDuration(180L)
+                    .setInterpolator(OvershootInterpolator(0.9f))
+                    .start()
+            }
+            .start()
+    }
+
+    private fun playChargingPop() {
+        container.scaleX = 0.88f
+        container.scaleY = 0.88f
+        container.animate()
+            .scaleX(1f)
+            .scaleY(1f)
+            .setDuration(320L)
+            .setInterpolator(OvershootInterpolator(1.3f))
+            .start()
+    }
+
     private fun render() {
         if (!allowedVisible || cards.isEmpty()) {
+            waveformView.setPlaying(false)
             visibility = View.GONE
             return
         }
         visibility = View.VISIBLE
         val card = cards[currentIndex]
+        if (card !is NowBarCard.Charging && cards.none { it is NowBarCard.Charging }) {
+            wasChargingActive = false
+        }
 
         container.minimumWidth = dp(if (isExpanded) 292 else 232)
         stackPeek.visibility = if (!isExpanded && cards.size > 1) View.VISIBLE else View.GONE
@@ -306,6 +347,8 @@ class NowBarPillView(context: Context) : FrameLayout(context) {
                 compactTitle.text = card.title.ifBlank { "Media Playing" }
                 compactSub.text = card.artist.ifBlank { card.packageName }
                 compactSub.visibility = View.VISIBLE
+                waveformView.visibility = View.VISIBLE
+                waveformView.setPlaying(card.isPlaying)
                 quickPlayBtn.setImageDrawable(if (card.isPlaying) NowBarIcons.pause() else NowBarIcons.play())
                 quickPlayBtn.visibility = if (isExpanded) View.GONE else View.VISIBLE
                 buildMediaControls(card)
@@ -315,6 +358,8 @@ class NowBarPillView(context: Context) : FrameLayout(context) {
                 artView.visibility = View.GONE
                 iconBadge.visibility = View.VISIBLE
                 iconBadge.setImageDrawable(NowBarIcons.timer())
+                waveformView.setPlaying(false)
+                waveformView.visibility = View.GONE
                 quickPlayBtn.visibility = View.GONE
                 container.background = createPillBackground(isExpanded, Color.parseColor("#E6241B12"))
                 compactTitle.text = card.remainingText.ifBlank { "00:00" }
@@ -327,6 +372,8 @@ class NowBarPillView(context: Context) : FrameLayout(context) {
                 artView.visibility = View.GONE
                 iconBadge.visibility = View.VISIBLE
                 iconBadge.setImageDrawable(NowBarIcons.bolt())
+                waveformView.setPlaying(false)
+                waveformView.visibility = View.GONE
                 quickPlayBtn.visibility = View.GONE
                 val radius = dp(if (isExpanded) 26 else 32).toFloat()
                 container.background = createChargingProgressBackground(card.level, radius)
@@ -335,6 +382,10 @@ class NowBarPillView(context: Context) : FrameLayout(context) {
                 compactSub.text = if (wattSuffix.isNotBlank()) wattSuffix.trimStart(' ', '·') else "Battery"
                 compactSub.visibility = View.VISIBLE
                 controlsRow.removeAllViews()
+                if (!wasChargingActive) {
+                    wasChargingActive = true
+                    playChargingPop()
+                }
             }
         }
 
