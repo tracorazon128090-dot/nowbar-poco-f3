@@ -1,16 +1,22 @@
 package com.sweet.nowbar.xposed
 
+import android.app.ActivityManager
 import android.app.KeyguardManager
 import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
+import android.content.pm.PackageManager
 import android.content.res.Configuration
 import android.graphics.PixelFormat
+import android.hardware.display.DisplayManager
 import android.os.BatteryManager
 import android.os.Build
 import android.os.Handler
 import android.os.Looper
+import android.os.PowerManager
+import android.os.SystemClock
+import android.view.Display
 import android.view.Gravity
 import android.view.View
 import android.view.WindowManager
@@ -29,6 +35,14 @@ class NowBarModule : IXposedHookLoadPackage {
     private var windowManager: WindowManager? = null
     private var windowParams: WindowManager.LayoutParams? = null
     private var isKeyguardShowing = false
+    private var isDozing = false
+    private var dozeAmount = 0f
+    private var statusBarState = 0
+    private var isKeyguardOccluded = false
+    private var isOnLauncher = true
+    private var smartPeekUntilMs = 0L
+    private var cachedLauncherPkg: String? = null
+    private var wasChargingPlugged = false
     private var moduleEnabled = true
     private var showOnHome = true
     private var showCustomOverlay = true
@@ -38,6 +52,21 @@ class NowBarModule : IXposedHookLoadPackage {
     private var homeY = 12
     private var homeTop = true
     private var systemContext: Context? = null
+    private val mainHandler = Handler(Looper.getMainLooper())
+    private val smartPeekClearRunnable = Runnable { updateVisibility() }
+    private val foregroundPollRunnable = object : Runnable {
+        override fun run() {
+            val ctx = systemContext ?: return
+            if (isDisplayInteractiveAndOn(ctx) && !isKeyguardShowing && showOnHome) {
+                val nowLauncher = checkIsOnLauncher(ctx)
+                if (nowLauncher != isOnLauncher) {
+                    isOnLauncher = nowLauncher
+                    updateVisibility()
+                }
+                mainHandler.postDelayed(this, 1500L)
+            }
+        }
+    }
 
     override fun handleLoadPackage(lpparam: XC_LoadPackage.LoadPackageParam) {
         if (lpparam.packageName != "com.android.systemui") return
@@ -79,7 +108,84 @@ class NowBarModule : IXposedHookLoadPackage {
     }
 
     private fun hookKeyguardState(classLoader: ClassLoader) {
-        // Handled reliably via KeyguardManager + screen/unlock broadcasts in registerReceivers()
+        try {
+            val sbsc = XposedHelpers.findClassIfExists(
+                "com.android.systemui.statusbar.StatusBarStateControllerImpl",
+                classLoader
+            )
+            if (sbsc != null) {
+                runCatching {
+                    XposedHelpers.findAndHookMethod(sbsc, "setDozing", Boolean::class.javaPrimitiveType, object : XC_MethodHook() {
+                        override fun afterHookedMethod(param: MethodHookParam) {
+                            val dozing = param.args[0] as? Boolean ?: false
+                            if (isDozing != dozing) {
+                                isDozing = dozing
+                                mainHandler.post { updateVisibility() }
+                            }
+                        }
+                    })
+                }
+                runCatching {
+                    XposedHelpers.findAndHookMethod(sbsc, "setState", Int::class.javaPrimitiveType, object : XC_MethodHook() {
+                        override fun afterHookedMethod(param: MethodHookParam) {
+                            val st = param.args[0] as? Int ?: 0
+                            if (statusBarState != st) {
+                                statusBarState = st
+                                mainHandler.post { updateVisibility() }
+                            }
+                        }
+                    })
+                }
+                runCatching {
+                    XposedHelpers.findAndHookMethod(
+                        sbsc,
+                        "setDozeAmount",
+                        Float::class.javaPrimitiveType,
+                        Boolean::class.javaPrimitiveType,
+                        object : XC_MethodHook() {
+                            override fun afterHookedMethod(param: MethodHookParam) {
+                                val amt = param.args[0] as? Float ?: 0f
+                                val wasHigh = dozeAmount > 0.15f
+                                dozeAmount = amt
+                                if (wasHigh != (amt > 0.15f)) {
+                                    mainHandler.post { updateVisibility() }
+                                }
+                            }
+                        }
+                    )
+                }
+                XposedBridge.log("NowBar: Hooked StatusBarStateControllerImpl for AOD/LockScreen accuracy")
+            }
+
+            val ksc = XposedHelpers.findClassIfExists(
+                "com.android.systemui.statusbar.policy.KeyguardStateControllerImpl",
+                classLoader
+            )
+            if (ksc != null) {
+                runCatching {
+                    XposedHelpers.findAndHookMethod(
+                        ksc,
+                        "notifyKeyguardState",
+                        Boolean::class.javaPrimitiveType,
+                        Boolean::class.javaPrimitiveType,
+                        object : XC_MethodHook() {
+                            override fun afterHookedMethod(param: MethodHookParam) {
+                                val showing = param.args[0] as? Boolean ?: false
+                                val occluded = param.args[1] as? Boolean ?: false
+                                if (isKeyguardShowing != showing || isKeyguardOccluded != occluded) {
+                                    isKeyguardShowing = showing
+                                    isKeyguardOccluded = occluded
+                                    mainHandler.post { updateVisibility() }
+                                }
+                            }
+                        }
+                    )
+                }
+                XposedBridge.log("NowBar: Hooked KeyguardStateControllerImpl for occlusion")
+            }
+        } catch (t: Throwable) {
+            XposedBridge.log("NowBar: hookKeyguardState warning: ${t.message}")
+        }
     }
 
     private fun attachOverlay(context: Context) {
@@ -148,7 +254,9 @@ class NowBarModule : IXposedHookLoadPackage {
             windowParams = lp
             pillView = view
             applyWindowPosition()
+            registerDisplayListener(context)
             registerReceivers(context)
+            updateVisibility()
             XposedBridge.log("NowBar: Overlay attached cleanly")
         } catch (t: Throwable) {
             XposedBridge.log("NowBar: Overlay attach error: ${t.message}")
@@ -177,11 +285,11 @@ class NowBarModule : IXposedHookLoadPackage {
                     Intent.ACTION_SCREEN_OFF,
                     Intent.ACTION_USER_PRESENT -> {
                         val km = ctx.getSystemService(Context.KEYGUARD_SERVICE) as? KeyguardManager
-                        val locked = km?.isKeyguardLocked ?: false
-                        if (isKeyguardShowing != locked) {
-                            isKeyguardShowing = locked
-                            updateVisibility()
+                        isKeyguardShowing = km?.isKeyguardLocked ?: false
+                        if (!isKeyguardShowing) {
+                            isOnLauncher = checkIsOnLauncher(ctx)
                         }
+                        updateVisibility()
                     }
 
                     Intent.ACTION_CONFIGURATION_CHANGED -> {
@@ -193,8 +301,13 @@ class NowBarModule : IXposedHookLoadPackage {
                         val isCharging = status == BatteryManager.BATTERY_STATUS_CHARGING ||
                             status == BatteryManager.BATTERY_STATUS_FULL
                         if (!isCharging) {
+                            wasChargingPlugged = false
                             view.removeCard("charging")
                             return
+                        }
+                        if (!wasChargingPlugged) {
+                            wasChargingPlugged = true
+                            triggerSmartPeek()
                         }
                         val level = intent.getIntExtra(BatteryManager.EXTRA_LEVEL, 0)
                         val scale = intent.getIntExtra(BatteryManager.EXTRA_SCALE, 100).coerceAtLeast(1)
@@ -299,6 +412,7 @@ class NowBarModule : IXposedHookLoadPackage {
                                 iconBytes = intent.getByteArrayExtra(NowBarActions.EXTRA_ART_BYTES)
                             )
                         )
+                        triggerSmartPeek()
                     }
 
                     NowBarActions.ACTION_ALLOWED_APPS_CHANGED -> {
@@ -359,13 +473,80 @@ class NowBarModule : IXposedHookLoadPackage {
         }
     }
 
+    private fun registerDisplayListener(context: Context) {
+        val dm = context.getSystemService(Context.DISPLAY_SERVICE) as? DisplayManager ?: return
+        dm.registerDisplayListener(object : DisplayManager.DisplayListener {
+            override fun onDisplayAdded(displayId: Int) {}
+            override fun onDisplayRemoved(displayId: Int) {}
+            override fun onDisplayChanged(displayId: Int) {
+                if (displayId == Display.DEFAULT_DISPLAY) {
+                    mainHandler.post { updateVisibility() }
+                }
+            }
+        }, mainHandler)
+    }
+
+    private fun isDisplayInteractiveAndOn(context: Context): Boolean {
+        val pm = context.getSystemService(Context.POWER_SERVICE) as? PowerManager
+        if (pm?.isInteractive == false) return false
+        val dm = context.getSystemService(Context.DISPLAY_SERVICE) as? DisplayManager
+        val state = dm?.getDisplay(Display.DEFAULT_DISPLAY)?.state ?: Display.STATE_ON
+        return state == Display.STATE_ON
+    }
+
+    private fun resolveLauncherPackage(context: Context): String? {
+        if (cachedLauncherPkg != null) return cachedLauncherPkg
+        val intent = Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_HOME)
+        val ri = runCatching {
+            context.packageManager.resolveActivity(intent, PackageManager.MATCH_DEFAULT_ONLY)
+        }.getOrNull()
+        val pkg = ri?.activityInfo?.packageName
+        if (!pkg.isNullOrBlank() && pkg != "android") {
+            cachedLauncherPkg = pkg
+        }
+        return cachedLauncherPkg
+    }
+
+    @Suppress("DEPRECATION")
+    private fun checkIsOnLauncher(context: Context): Boolean {
+        val launcher = resolveLauncherPackage(context) ?: return true
+        val am = context.getSystemService(Context.ACTIVITY_SERVICE) as? ActivityManager ?: return true
+        val topPkg = runCatching {
+            am.getRunningTasks(1)?.firstOrNull()?.topActivity?.packageName
+        }.getOrNull() ?: return true
+        return topPkg == launcher
+    }
+
+    private fun triggerSmartPeek() {
+        if (!isKeyguardShowing && showOnHome) {
+            smartPeekUntilMs = SystemClock.elapsedRealtime() + 4500L
+            mainHandler.removeCallbacks(smartPeekClearRunnable)
+            mainHandler.postDelayed(smartPeekClearRunnable, 4600L)
+            updateVisibility()
+        }
+    }
+
     private fun updateVisibility() {
         val view = pillView ?: return
+        val ctx = systemContext ?: view.context
         val isLandscape = view.resources.configuration.orientation == Configuration.ORIENTATION_LANDSCAPE
-        val shouldShow = moduleEnabled && showCustomOverlay && !isLandscape && (isKeyguardShowing || showOnHome)
+        val displayOn = isDisplayInteractiveAndOn(ctx)
+        val isAodOrOff = !displayOn || isDozing || dozeAmount > 0.15f
+
+        val isRealLockScreen = isKeyguardShowing && !isAodOrOff && !isKeyguardOccluded && statusBarState != 2
+        val isSmartUnlocked = !isKeyguardShowing && !isAodOrOff && showOnHome &&
+            (isOnLauncher || SystemClock.elapsedRealtime() < smartPeekUntilMs)
+
+        val shouldShow = moduleEnabled && showCustomOverlay && !isLandscape && (isRealLockScreen || isSmartUnlocked)
+
+        mainHandler.removeCallbacks(foregroundPollRunnable)
+        if (displayOn && !isKeyguardShowing && showOnHome && moduleEnabled && showCustomOverlay) {
+            mainHandler.postDelayed(foregroundPollRunnable, 1500L)
+        }
+
         applyWindowPosition()
         view.setAllowedVisible(shouldShow)
-        if (!isKeyguardShowing) {
+        if (!shouldShow || !isKeyguardShowing) {
             view.collapse()
         }
     }

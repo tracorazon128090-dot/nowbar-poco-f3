@@ -570,7 +570,7 @@ class NowBarPillView(context: Context) : FrameLayout(context) {
                     artView.visibility = View.GONE
                     iconBadge.visibility = View.VISIBLE
                     iconBadge.setImageDrawable(NowBarIcons.musicNote())
-                    container.background = createPillBackground(isExpanded, Color.parseColor("#F512141A"))
+                    container.background = createPillBackground(isExpanded, Color.parseColor("#FF14161D"))
                 }
 
                 compactTitle.text = card.title.ifBlank { "Media Playing" }
@@ -601,7 +601,7 @@ class NowBarPillView(context: Context) : FrameLayout(context) {
                 quickPlayBtn.visibility = View.GONE
                 expandedInfoText.visibility = View.GONE
                 mediaProgressRow.visibility = View.GONE
-                container.background = createPillBackground(isExpanded, Color.parseColor("#F5241B12"))
+                container.background = createPillBackground(isExpanded, Color.parseColor("#FF241B12"))
                 compactTitle.text = card.remainingText.ifBlank { "00:00" }
                 compactSub.text = card.label.ifBlank { "Timer" }
                 compactSub.visibility = View.VISIBLE
@@ -681,7 +681,7 @@ class NowBarPillView(context: Context) : FrameLayout(context) {
                     artView.visibility = View.GONE
                     iconBadge.visibility = View.VISIBLE
                     iconBadge.setImageDrawable(NowBarIcons.bolt(Color.parseColor("#0A84FF")))
-                    container.background = createPillBackground(isExpanded, Color.parseColor("#F512141A"))
+                    container.background = createPillBackground(isExpanded, Color.parseColor("#FF14161D"))
                 }
 
                 waveformView.setPlaying(false)
