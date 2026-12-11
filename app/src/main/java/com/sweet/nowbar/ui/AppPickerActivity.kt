@@ -110,7 +110,9 @@ class AppPickerActivity : AppCompatActivity() {
         entry.enabled = enabled
         val updated = allApps.filter { it.enabled }.map { it.packageName }.toSet()
         prefs.edit().putStringSet("allowed_apps", updated).apply()
-        sendBroadcast(Intent(NowBarActions.ACTION_ALLOWED_APPS_CHANGED))
+        sendBroadcast(Intent(NowBarActions.ACTION_ALLOWED_APPS_CHANGED).apply {
+            putStringArrayListExtra(NowBarActions.EXTRA_ALLOWED_APPS, ArrayList(updated))
+        })
     }
 
     private inner class AppAdapter : BaseAdapter() {

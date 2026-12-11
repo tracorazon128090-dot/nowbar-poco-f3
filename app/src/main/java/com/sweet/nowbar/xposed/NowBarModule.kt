@@ -31,16 +31,19 @@ class NowBarModule : IXposedHookLoadPackage {
     private var isKeyguardShowing = false
     private var moduleEnabled = true
     private var showOnHome = true
+    private var showCustomOverlay = false
     private var lockX = 0
     private var lockY = 180
     private var homeX = 0
     private var homeY = 12
     private var homeTop = true
+    private var systemContext: Context? = null
 
     override fun handleLoadPackage(lpparam: XC_LoadPackage.LoadPackageParam) {
         if (lpparam.packageName != "com.android.systemui") return
         XposedBridge.log("NowBar: Loaded inside com.android.systemui")
 
+        AxDynamicBarHooks.install(lpparam.classLoader) { systemContext }
         hookSystemUIStart(lpparam.classLoader)
         hookKeyguardState(lpparam.classLoader)
     }
@@ -80,9 +83,12 @@ class NowBarModule : IXposedHookLoadPackage {
     }
 
     private fun attachOverlay(context: Context) {
+        systemContext = context
         if (pillView != null) return
         try {
             val prefs = context.getSharedPreferences("nowbar_pos", Context.MODE_PRIVATE)
+            AxDynamicBarHooks.allowedApps = prefs.getStringSet("allowed_apps", emptySet())?.toSet() ?: emptySet()
+            showCustomOverlay = prefs.getBoolean("show_custom_overlay", false)
             lockX = prefs.getInt("lock_x", 0)
             lockY = prefs.getInt("lock_y", 180)
             homeX = prefs.getInt("home_x", 0)
@@ -147,6 +153,7 @@ class NowBarModule : IXposedHookLoadPackage {
             addAction(NowBarActions.ACTION_MEDIA_UPDATE)
             addAction(NowBarActions.ACTION_TIMER_UPDATE)
             addAction(NowBarActions.ACTION_LIVE_APP_UPDATE)
+            addAction(NowBarActions.ACTION_ALLOWED_APPS_CHANGED)
             addAction(NowBarActions.ACTION_SETTINGS_CHANGED)
         }
 
@@ -279,12 +286,25 @@ class NowBarModule : IXposedHookLoadPackage {
                         )
                     }
 
+                    NowBarActions.ACTION_ALLOWED_APPS_CHANGED -> {
+                        val list = intent.getStringArrayListExtra(NowBarActions.EXTRA_ALLOWED_APPS)
+                        if (list != null) {
+                            val set = list.toSet()
+                            AxDynamicBarHooks.allowedApps = set
+                            ctx.getSharedPreferences("nowbar_pos", Context.MODE_PRIVATE)
+                                .edit().putStringSet("allowed_apps", set).apply()
+                        }
+                    }
+
                     NowBarActions.ACTION_SETTINGS_CHANGED -> {
                         moduleEnabled = intent.getBooleanExtra(NowBarActions.EXTRA_ENABLED, true)
                         showOnHome = intent.getBooleanExtra(NowBarActions.EXTRA_SHOW_ON_HOME, true)
+                        showCustomOverlay = intent.getBooleanExtra(NowBarActions.EXTRA_SHOW_CUSTOM_OVERLAY, showCustomOverlay)
                         lockY = intent.getIntExtra(NowBarActions.EXTRA_LOCK_Y, lockY)
                         homeY = intent.getIntExtra(NowBarActions.EXTRA_HOME_Y, homeY)
                         homeTop = intent.getBooleanExtra(NowBarActions.EXTRA_HOME_TOP, homeTop)
+                        ctx.getSharedPreferences("nowbar_pos", Context.MODE_PRIVATE)
+                            .edit().putBoolean("show_custom_overlay", showCustomOverlay).apply()
                         val scale = intent.getFloatExtra(NowBarActions.EXTRA_PILL_SCALE, 1.0f)
                         view.setPillScale(scale)
                         applyWindowPosition()
@@ -326,7 +346,7 @@ class NowBarModule : IXposedHookLoadPackage {
     private fun updateVisibility() {
         val view = pillView ?: return
         val isLandscape = view.resources.configuration.orientation == Configuration.ORIENTATION_LANDSCAPE
-        val shouldShow = moduleEnabled && !isLandscape && (isKeyguardShowing || showOnHome)
+        val shouldShow = moduleEnabled && showCustomOverlay && !isLandscape && (isKeyguardShowing || showOnHome)
         applyWindowPosition()
         view.setAllowedVisible(shouldShow)
         if (!isKeyguardShowing) {

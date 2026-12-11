@@ -73,6 +73,8 @@ object NowBarActions {
     const val EXTRA_CMD = "cmd"
     const val EXTRA_ENABLED = "enabled"
     const val EXTRA_SHOW_ON_HOME = "show_on_home"
+    const val EXTRA_SHOW_CUSTOM_OVERLAY = "show_custom_overlay"
+    const val EXTRA_ALLOWED_APPS = "allowed_apps_list"
     const val EXTRA_LOCK_Y = "lock_y"
     const val EXTRA_HOME_Y = "home_y"
     const val EXTRA_HOME_TOP = "home_top"

@@ -64,9 +64,19 @@ class MainActivity : AppCompatActivity() {
         val homeTopSwitch = MaterialSwitch(this).apply {
             text = "وضع الشريط أعلى الشاشة الرئيسية (أسلوب One UI 7)"
             isChecked = prefs.getBoolean("home_top", true)
-            setPadding(0, 0, 0, dp(18))
+            setPadding(0, 0, 0, dp(10))
             setOnCheckedChangeListener { _, isChecked ->
                 prefs.edit().putBoolean("home_top", isChecked).apply()
+                pushSettings()
+            }
+        }
+
+        val customOverlaySwitch = MaterialSwitch(this).apply {
+            text = "إظهار الشريط الإضافي (بدلاً من/بجانب شريط الروم المدمج)"
+            isChecked = prefs.getBoolean("show_custom_overlay", false)
+            setPadding(0, 0, 0, dp(18))
+            setOnCheckedChangeListener { _, isChecked ->
+                prefs.edit().putBoolean("show_custom_overlay", isChecked).apply()
                 pushSettings()
             }
         }
@@ -176,6 +186,7 @@ class MainActivity : AppCompatActivity() {
         root.addView(enableSwitch)
         root.addView(homeSwitch)
         root.addView(homeTopSwitch)
+        root.addView(customOverlaySwitch)
         root.addView(lockYLabel)
         root.addView(lockYSeek)
         root.addView(homeYLabel)
@@ -205,6 +216,7 @@ class MainActivity : AppCompatActivity() {
         sendBroadcast(Intent(NowBarActions.ACTION_SETTINGS_CHANGED).apply {
             putExtra(NowBarActions.EXTRA_ENABLED, prefs.getBoolean("enabled", true))
             putExtra(NowBarActions.EXTRA_SHOW_ON_HOME, prefs.getBoolean("show_on_home", true))
+            putExtra(NowBarActions.EXTRA_SHOW_CUSTOM_OVERLAY, prefs.getBoolean("show_custom_overlay", false))
             putExtra(NowBarActions.EXTRA_LOCK_Y, prefs.getInt("lock_y", 180))
             putExtra(NowBarActions.EXTRA_HOME_Y, prefs.getInt("home_y", 12))
             putExtra(NowBarActions.EXTRA_HOME_TOP, prefs.getBoolean("home_top", true))
