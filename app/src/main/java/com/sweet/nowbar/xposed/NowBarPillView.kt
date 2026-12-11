@@ -15,8 +15,10 @@ import android.graphics.drawable.LayerDrawable
 import android.os.Handler
 import android.os.Looper
 import android.text.TextUtils
-import android.transition.AutoTransition
+import android.transition.ChangeBounds
+import android.transition.Fade
 import android.transition.TransitionManager
+import android.transition.TransitionSet
 import android.util.TypedValue
 import android.view.GestureDetector
 import android.view.Gravity
@@ -26,6 +28,7 @@ import android.view.View
 import android.view.ViewGroup
 import android.view.ViewOutlineProvider
 import android.view.animation.OvershootInterpolator
+import android.view.animation.PathInterpolator
 import android.view.inputmethod.InputMethodManager
 import android.widget.EditText
 import android.widget.FrameLayout
@@ -331,8 +334,20 @@ class NowBarPillView(context: Context) : FrameLayout(context) {
                 }
                 return@setOnTouchListener true
             }
-            if (event.action == MotionEvent.ACTION_DOWN) {
+            if (event.actionMasked == MotionEvent.ACTION_DOWN) {
                 scheduleAutoCollapseIfExpanded()
+                container.animate()
+                    .scaleX(0.965f)
+                    .scaleY(0.965f)
+                    .setDuration(85L)
+                    .start()
+            } else if (event.actionMasked == MotionEvent.ACTION_UP || event.actionMasked == MotionEvent.ACTION_CANCEL) {
+                container.animate()
+                    .scaleX(1f)
+                    .scaleY(1f)
+                    .setDuration(160L)
+                    .setInterpolator(OvershootInterpolator(1.2f))
+                    .start()
             }
             gestureDetector.onTouchEvent(event)
             true
@@ -368,33 +383,49 @@ class NowBarPillView(context: Context) : FrameLayout(context) {
         scaleY = s
     }
 
+    private val oneUiInterpolator = PathInterpolator(0.22f, 1.0f, 0.36f, 1.0f)
+
+    private fun buildMorphTransition(expanding: Boolean): TransitionSet {
+        return TransitionSet().apply {
+            ordering = TransitionSet.ORDERING_TOGETHER
+            addTransition(ChangeBounds().apply {
+                duration = if (expanding) 320L else 240L
+                interpolator = oneUiInterpolator
+            })
+            addTransition(Fade(Fade.OUT).apply {
+                duration = 110L
+            })
+            addTransition(Fade(Fade.IN).apply {
+                startDelay = if (expanding) 60L else 20L
+                duration = 190L
+            })
+        }
+    }
+
     fun collapse() {
         autoCollapseHandler.removeCallbacks(autoCollapseRunnable)
         closeReplyBox()
         if (isExpanded) {
-            TransitionManager.beginDelayedTransition(
-                this,
-                AutoTransition().apply {
-                    duration = 260L
-                    interpolator = OvershootInterpolator(0.8f)
-                }
-            )
+            TransitionManager.beginDelayedTransition(this, buildMorphTransition(false))
             isExpanded = false
             render()
         }
     }
 
     private fun toggleExpanded() {
-        TransitionManager.beginDelayedTransition(
-            this,
-            AutoTransition().apply {
-                duration = 260L
-                interpolator = OvershootInterpolator(0.8f)
-            }
-        )
-        isExpanded = !isExpanded
+        val expanding = !isExpanded
+        TransitionManager.beginDelayedTransition(this, buildMorphTransition(expanding))
+        isExpanded = expanding
         scheduleAutoCollapseIfExpanded()
         render()
+        container.scaleX = if (expanding) 0.96f else 1.02f
+        container.scaleY = if (expanding) 0.96f else 1.02f
+        container.animate()
+            .scaleX(1f)
+            .scaleY(1f)
+            .setDuration(260L)
+            .setInterpolator(oneUiInterpolator)
+            .start()
     }
 
     private fun closeReplyBox() {
@@ -436,32 +467,53 @@ class NowBarPillView(context: Context) : FrameLayout(context) {
     }
 
     private fun animateCardSwitch(forward: Boolean) {
-        val shift = dp(if (forward) -18 else 18).toFloat()
+        val shift = dp(if (forward) -22 else 22).toFloat()
+        container.animate().cancel()
         container.animate()
             .translationX(shift)
-            .alpha(0.35f)
-            .setDuration(110L)
+            .scaleX(0.90f)
+            .scaleY(0.90f)
+            .alpha(0.25f)
+            .setDuration(115L)
+            .setInterpolator(oneUiInterpolator)
             .withEndAction {
                 render()
                 container.translationX = -shift
+                container.scaleX = 0.92f
+                container.scaleY = 0.92f
+                container.alpha = 0.25f
                 container.animate()
                     .translationX(0f)
+                    .scaleX(1f)
+                    .scaleY(1f)
                     .alpha(1f)
-                    .setDuration(180L)
-                    .setInterpolator(OvershootInterpolator(0.9f))
+                    .setDuration(220L)
+                    .setInterpolator(oneUiInterpolator)
                     .start()
+                if (stackPeek.visibility == View.VISIBLE) {
+                    stackPeek.scaleX = 0.94f
+                    stackPeek.translationY = dp(4).toFloat()
+                    stackPeek.animate()
+                        .scaleX(1f)
+                        .translationY(0f)
+                        .setDuration(220L)
+                        .setInterpolator(oneUiInterpolator)
+                        .start()
+                }
             }
             .start()
     }
 
     private fun playChargingPop() {
-        container.scaleX = 0.88f
-        container.scaleY = 0.88f
+        container.scaleX = 0.86f
+        container.scaleY = 0.86f
+        container.alpha = 0.7f
         container.animate()
             .scaleX(1f)
             .scaleY(1f)
-            .setDuration(320L)
-            .setInterpolator(OvershootInterpolator(1.3f))
+            .alpha(1f)
+            .setDuration(340L)
+            .setInterpolator(OvershootInterpolator(1.15f))
             .start()
     }
 
@@ -471,7 +523,22 @@ class NowBarPillView(context: Context) : FrameLayout(context) {
             visibility = View.GONE
             return
         }
+        val wasHidden = visibility != View.VISIBLE
         visibility = View.VISIBLE
+        if (wasHidden) {
+            container.alpha = 0f
+            container.translationY = dp(14).toFloat()
+            container.scaleX = 0.92f
+            container.scaleY = 0.92f
+            container.animate()
+                .alpha(1f)
+                .translationY(0f)
+                .scaleX(1f)
+                .scaleY(1f)
+                .setDuration(280L)
+                .setInterpolator(oneUiInterpolator)
+                .start()
+        }
         val card = cards[currentIndex]
         if (card !is NowBarCard.Charging && cards.none { it is NowBarCard.Charging }) {
             wasChargingActive = false
