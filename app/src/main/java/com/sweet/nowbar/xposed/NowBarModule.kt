@@ -54,7 +54,7 @@ class NowBarModule : IXposedHookLoadPackage {
     private var systemContext: Context? = null
     private var lastError: String = "none"
     private var lastShouldShow: Boolean = false
-    private val mainHandler = Handler(Looper.getMainLooper())
+    private val mainHandler by lazy(LazyThreadSafetyMode.NONE) { Handler(Looper.getMainLooper()) }
     private val smartPeekClearRunnable = Runnable { updateVisibility() }
     private val foregroundPollRunnable = object : Runnable {
         override fun run() {
