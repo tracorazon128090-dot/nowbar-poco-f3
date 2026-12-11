@@ -26,6 +26,8 @@ import android.view.View
 import android.view.ViewGroup
 import android.view.ViewOutlineProvider
 import android.view.animation.OvershootInterpolator
+import android.view.inputmethod.InputMethodManager
+import android.widget.EditText
 import android.widget.FrameLayout
 import android.widget.ImageView
 import android.widget.LinearLayout
@@ -50,6 +52,7 @@ class NowBarPillView(context: Context) : FrameLayout(context) {
     private var lastRawY = 0f
 
     var onPositionDragged: ((dx: Int, dy: Int, finished: Boolean) -> Unit)? = null
+    var onFocusRequested: ((Boolean) -> Unit)? = null
 
     private val autoCollapseHandler = Handler(Looper.getMainLooper())
     private val autoCollapseRunnable = Runnable { collapse() }
@@ -149,11 +152,45 @@ class NowBarPillView(context: Context) : FrameLayout(context) {
     }
 
     private val expandedInfoText = TextView(context).apply {
-        setTextColor(Color.parseColor("#CCFFFFFF"))
-        setTextSize(TypedValue.COMPLEX_UNIT_SP, 11.5f)
+        setTextColor(Color.parseColor("#E6FFFFFF"))
+        setTextSize(TypedValue.COMPLEX_UNIT_SP, 12.5f)
+        maxLines = 4
+        ellipsize = TextUtils.TruncateAt.END
         gravity = Gravity.CENTER
-        setPadding(0, 0, 0, dp(8))
+        setPadding(dp(4), 0, dp(4), dp(8))
         visibility = View.GONE
+    }
+
+    private val replyInput = EditText(context).apply {
+        hint = "اكتب ردك هنا..."
+        setHintTextColor(Color.parseColor("#88FFFFFF"))
+        setTextColor(Color.WHITE)
+        setTextSize(TypedValue.COMPLEX_UNIT_SP, 13f)
+        setSingleLine(true)
+        setPadding(dp(12), dp(8), dp(12), dp(8))
+        background = GradientDrawable().apply {
+            setColor(Color.parseColor("#26FFFFFF"))
+            cornerRadius = dp(18).toFloat()
+        }
+    }
+
+    private val replySendBtn = TextView(context).apply {
+        text = "إرسال"
+        setTextColor(Color.BLACK)
+        setTextSize(TypedValue.COMPLEX_UNIT_SP, 12.5f)
+        typeface = Typeface.create("sans-serif-medium", Typeface.NORMAL)
+        setPadding(dp(14), dp(8), dp(14), dp(8))
+        background = GradientDrawable().apply {
+            setColor(Color.parseColor("#30D158"))
+            cornerRadius = dp(18).toFloat()
+        }
+    }
+
+    private val replyRow = LinearLayout(context).apply {
+        orientation = LinearLayout.HORIZONTAL
+        gravity = Gravity.CENTER_VERTICAL
+        visibility = View.GONE
+        setPadding(dp(4), dp(4), dp(4), dp(8))
     }
 
     private val mediaProgressBar = ProgressBar(context, null, android.R.attr.progressBarStyleHorizontal).apply {
@@ -245,8 +282,14 @@ class NowBarPillView(context: Context) : FrameLayout(context) {
         )
         mediaProgressRow.addView(mediaTimeText)
 
+        replyRow.addView(replyInput, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply {
+            marginEnd = dp(8)
+        })
+        replyRow.addView(replySendBtn)
+
         expandedSection.addView(expandedInfoText)
         expandedSection.addView(mediaProgressRow)
+        expandedSection.addView(replyRow)
         expandedSection.addView(controlsRow)
 
         container.addView(compactRow)
@@ -325,6 +368,7 @@ class NowBarPillView(context: Context) : FrameLayout(context) {
 
     fun collapse() {
         autoCollapseHandler.removeCallbacks(autoCollapseRunnable)
+        closeReplyBox()
         if (isExpanded) {
             TransitionManager.beginDelayedTransition(
                 this,
@@ -351,9 +395,40 @@ class NowBarPillView(context: Context) : FrameLayout(context) {
         render()
     }
 
+    private fun closeReplyBox() {
+        if (replyRow.visibility == View.VISIBLE) {
+            replyRow.visibility = View.GONE
+            replyInput.setText("")
+            val imm = context.getSystemService(Context.INPUT_METHOD_SERVICE) as? InputMethodManager
+            imm?.hideSoftInputFromWindow(replyInput.windowToken, 0)
+            onFocusRequested?.invoke(false)
+        }
+    }
+
+    private fun openReplyBox(notifKey: String) {
+        onFocusRequested?.invoke(true)
+        replyRow.visibility = View.VISIBLE
+        replyInput.requestFocus()
+        replyInput.postDelayed({
+            val imm = context.getSystemService(Context.INPUT_METHOD_SERVICE) as? InputMethodManager
+            imm?.showSoftInput(replyInput, InputMethodManager.SHOW_IMPLICIT)
+        }, 120L)
+        replySendBtn.setOnClickListener {
+            val txt = replyInput.text?.toString()?.trim().orEmpty()
+            if (txt.isNotEmpty()) {
+                context.sendBroadcast(Intent(NowBarActions.ACTION_REPLY_LIVE_APP).apply {
+                    putExtra(NowBarActions.EXTRA_NOTIF_KEY, notifKey)
+                    putExtra(NowBarActions.EXTRA_REPLY_TEXT, txt)
+                })
+                closeReplyBox()
+                scheduleAutoCollapseIfExpanded()
+            }
+        }
+    }
+
     private fun scheduleAutoCollapseIfExpanded() {
         autoCollapseHandler.removeCallbacks(autoCollapseRunnable)
-        if (isExpanded) {
+        if (isExpanded && replyRow.visibility != View.VISIBLE) {
             autoCollapseHandler.postDelayed(autoCollapseRunnable, 6000L)
         }
     }
@@ -541,17 +616,40 @@ class NowBarPillView(context: Context) : FrameLayout(context) {
                 }
 
                 controlsRow.removeAllViews()
-                controlsRow.addView(createTextChip("فتح ${card.appName}") {
-                    val launch = context.packageManager.getLaunchIntentForPackage(card.packageName)
-                    if (launch != null) {
-                        launch.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-                        context.startActivity(launch)
-                        collapse()
-                    }
+                if (cards.size > 1) {
+                    controlsRow.addView(createTextChip("‹") {
+                        closeReplyBox()
+                        currentIndex = (currentIndex - 1 + cards.size) % cards.size
+                        animateCardSwitch(false)
+                    })
+                }
+                if (card.hasReply) {
+                    controlsRow.addView(createTextChip("رد") {
+                        autoCollapseHandler.removeCallbacks(autoCollapseRunnable)
+                        openReplyBox(card.notifKey)
+                    })
+                }
+                controlsRow.addView(createTextChip("فتح") {
+                    closeReplyBox()
+                    context.sendBroadcast(Intent(NowBarActions.ACTION_OPEN_LIVE_APP).apply {
+                        putExtra(NowBarActions.EXTRA_NOTIF_KEY, card.notifKey)
+                    })
+                    collapse()
                 })
-                controlsRow.addView(createTextChip("إخفاء") {
+                controlsRow.addView(createTextChip("حذف") {
+                    closeReplyBox()
+                    context.sendBroadcast(Intent(NowBarActions.ACTION_DISMISS_LIVE_APP).apply {
+                        putExtra(NowBarActions.EXTRA_NOTIF_KEY, card.notifKey)
+                    })
                     removeCard(card.id)
                 })
+                if (cards.size > 1) {
+                    controlsRow.addView(createTextChip("›") {
+                        closeReplyBox()
+                        currentIndex = (currentIndex + 1) % cards.size
+                        animateCardSwitch(true)
+                    })
+                }
             }
         }
 

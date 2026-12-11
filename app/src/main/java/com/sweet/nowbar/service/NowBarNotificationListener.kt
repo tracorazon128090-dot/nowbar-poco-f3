@@ -1,6 +1,7 @@
 package com.sweet.nowbar.service
 
 import android.app.Notification
+import android.app.RemoteInput
 import android.content.BroadcastReceiver
 import android.content.ComponentName
 import android.content.Context
@@ -14,35 +15,56 @@ import android.media.session.MediaController
 import android.media.session.MediaSessionManager
 import android.media.session.PlaybackState
 import android.os.Build
+import android.os.Bundle
 import android.service.notification.NotificationListenerService
 import android.service.notification.StatusBarNotification
 import com.sweet.nowbar.model.NowBarActions
+import java.util.concurrent.ConcurrentHashMap
 
 class NowBarNotificationListener : NotificationListenerService() {
 
     private var mediaSessionManager: MediaSessionManager? = null
     private var activeController: MediaController? = null
-    private val activeLivePackages = HashSet<String>()
-    private val appIconCache = HashMap<String, ByteArray>()
+    private val activeNotifs = ConcurrentHashMap<String, StatusBarNotification>()
+    private val appIconCache = ConcurrentHashMap<String, ByteArray>()
 
     private val sessionListener = MediaSessionManager.OnActiveSessionsChangedListener { controllers ->
         bindTopController(controllers)
     }
 
     private val controllerCallback = object : MediaController.Callback() {
-        override fun onPlaybackStateChanged(state: PlaybackState?) {
-            pushMediaUpdate()
-        }
-
-        override fun onMetadataChanged(metadata: MediaMetadata?) {
-            pushMediaUpdate()
-        }
+        override fun onPlaybackStateChanged(state: PlaybackState?) = pushMediaUpdate()
+        override fun onMetadataChanged(metadata: MediaMetadata?) = pushMediaUpdate()
     }
 
-    private val mediaControlReceiver = object : BroadcastReceiver() {
+    private val commandReceiver = object : BroadcastReceiver() {
         override fun onReceive(context: Context, intent: Intent) {
             when (intent.action) {
                 NowBarActions.ACTION_ALLOWED_APPS_CHANGED -> scanLiveAppNotifications()
+                NowBarActions.ACTION_DISMISS_LIVE_APP -> {
+                    val key = intent.getStringExtra(NowBarActions.EXTRA_NOTIF_KEY) ?: return
+                    runCatching { cancelNotification(key) }
+                    activeNotifs.remove(key)
+                }
+                NowBarActions.ACTION_OPEN_LIVE_APP -> {
+                    val key = intent.getStringExtra(NowBarActions.EXTRA_NOTIF_KEY) ?: return
+                    val sbn = activeNotifs[key]
+                    val ci = sbn?.notification?.contentIntent
+                    if (ci != null) {
+                        runCatching { ci.send() }
+                    } else if (sbn != null) {
+                        packageManager.getLaunchIntentForPackage(sbn.packageName)?.let {
+                            it.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                            startActivity(it)
+                        }
+                    }
+                }
+                NowBarActions.ACTION_REPLY_LIVE_APP -> {
+                    val key = intent.getStringExtra(NowBarActions.EXTRA_NOTIF_KEY) ?: return
+                    val replyText = intent.getStringExtra(NowBarActions.EXTRA_REPLY_TEXT) ?: return
+                    val sbn = activeNotifs[key] ?: return
+                    sendInlineReply(sbn, replyText)
+                }
                 NowBarActions.ACTION_MEDIA_CONTROL -> {
                     val controller = activeController ?: return
                     val controls = controller.transportControls
@@ -72,11 +94,14 @@ class NowBarNotificationListener : NotificationListenerService() {
         val filter = IntentFilter().apply {
             addAction(NowBarActions.ACTION_MEDIA_CONTROL)
             addAction(NowBarActions.ACTION_ALLOWED_APPS_CHANGED)
+            addAction(NowBarActions.ACTION_DISMISS_LIVE_APP)
+            addAction(NowBarActions.ACTION_OPEN_LIVE_APP)
+            addAction(NowBarActions.ACTION_REPLY_LIVE_APP)
         }
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-            registerReceiver(mediaControlReceiver, filter, Context.RECEIVER_EXPORTED)
+            registerReceiver(commandReceiver, filter, Context.RECEIVER_EXPORTED)
         } else {
-            registerReceiver(mediaControlReceiver, filter)
+            registerReceiver(commandReceiver, filter)
         }
 
         scanTimerNotifications()
@@ -86,7 +111,7 @@ class NowBarNotificationListener : NotificationListenerService() {
     override fun onListenerDisconnected() {
         runCatching { mediaSessionManager?.removeOnActiveSessionsChangedListener(sessionListener) }
         runCatching { activeController?.unregisterCallback(controllerCallback) }
-        runCatching { unregisterReceiver(mediaControlReceiver) }
+        runCatching { unregisterReceiver(commandReceiver) }
         super.onListenerDisconnected()
     }
 
@@ -120,37 +145,23 @@ class NowBarNotificationListener : NotificationListenerService() {
             putExtra(NowBarActions.EXTRA_ACTIVE, isActive)
             if (isActive && controller != null) {
                 val meta = controller.metadata
-                putExtra(
-                    NowBarActions.EXTRA_TITLE,
-                    meta?.getString(MediaMetadata.METADATA_KEY_TITLE) ?: "Media"
-                )
-                putExtra(
-                    NowBarActions.EXTRA_ARTIST,
-                    meta?.getString(MediaMetadata.METADATA_KEY_ARTIST) ?: ""
-                )
+                putExtra(NowBarActions.EXTRA_TITLE, meta?.getString(MediaMetadata.METADATA_KEY_TITLE) ?: "Media")
+                putExtra(NowBarActions.EXTRA_ARTIST, meta?.getString(MediaMetadata.METADATA_KEY_ARTIST) ?: "")
                 putExtra(NowBarActions.EXTRA_IS_PLAYING, state == PlaybackState.STATE_PLAYING)
                 putExtra(NowBarActions.EXTRA_PACKAGE, controller.packageName)
-                putExtra(
-                    NowBarActions.EXTRA_DURATION,
-                    meta?.getLong(MediaMetadata.METADATA_KEY_DURATION) ?: 0L
-                )
-                putExtra(
-                    NowBarActions.EXTRA_POSITION,
-                    controller.playbackState?.position ?: 0L
-                )
+                putExtra(NowBarActions.EXTRA_DURATION, meta?.getLong(MediaMetadata.METADATA_KEY_DURATION) ?: 0L)
+                putExtra(NowBarActions.EXTRA_POSITION, controller.playbackState?.position ?: 0L)
 
-                // Extract and compress album art to 96x96 JPEG
                 val artBytes: ByteArray? = runCatching {
                     val bitmap = meta?.getBitmap(MediaMetadata.METADATA_KEY_ALBUM_ART)
                         ?: meta?.getBitmap(MediaMetadata.METADATA_KEY_ART)
                     bitmap?.let { b ->
-                        val resized = android.graphics.Bitmap.createScaledBitmap(b, 96, 96, true)
+                        val resized = Bitmap.createScaledBitmap(b, 96, 96, true)
                         val stream = java.io.ByteArrayOutputStream()
-                        resized.compress(android.graphics.Bitmap.CompressFormat.JPEG, 75, stream)
+                        resized.compress(Bitmap.CompressFormat.JPEG, 75, stream)
                         stream.toByteArray()
                     }
                 }.getOrNull()
-
                 artBytes?.let { putExtra(NowBarActions.EXTRA_ART_BYTES, it) }
             }
         }
@@ -189,50 +200,70 @@ class NowBarNotificationListener : NotificationListenerService() {
         val allowed = prefs.getStringSet("allowed_apps", emptySet()) ?: emptySet()
         val list = runCatching { activeNotifications }.getOrNull().orEmpty()
 
-        val latestByPkg = HashMap<String, StatusBarNotification>()
+        val currentKeys = HashSet<String>()
         for (sbn in list) {
             if (!allowed.contains(sbn.packageName)) continue
-            val prev = latestByPkg[sbn.packageName]
-            val hasProgress = sbn.notification.extras.getInt(Notification.EXTRA_PROGRESS_MAX, 0) > 0
-            val prevProgress = prev?.notification?.extras?.getInt(Notification.EXTRA_PROGRESS_MAX, 0) ?: 0
-            if (prev == null || (hasProgress && prevProgress == 0) || sbn.postTime > prev.postTime) {
-                latestByPkg[sbn.packageName] = sbn
-            }
-        }
+            if (sbn.notification.flags and Notification.FLAG_GROUP_SUMMARY != 0) continue
+            currentKeys.add(sbn.key)
+            activeNotifs[sbn.key] = sbn
 
-        // Remove cards for packages that no longer have notifications or were disabled
-        val toRemove = activeLivePackages.filter { !latestByPkg.containsKey(it) }
-        for (pkg in toRemove) {
-            activeLivePackages.remove(pkg)
-            sendBroadcast(Intent(NowBarActions.ACTION_LIVE_APP_UPDATE).apply {
-                putExtra(NowBarActions.EXTRA_ACTIVE, false)
-                putExtra(NowBarActions.EXTRA_PACKAGE, pkg)
-            })
-        }
-
-        for ((pkg, sbn) in latestByPkg) {
-            activeLivePackages.add(pkg)
             val extras = sbn.notification.extras
             val title = extras.getCharSequence(Notification.EXTRA_TITLE)?.toString().orEmpty()
             val text = extras.getCharSequence(Notification.EXTRA_TEXT)?.toString().orEmpty()
+            val bigText = extras.getCharSequence(Notification.EXTRA_BIG_TEXT)?.toString().orEmpty()
+            val bodyText = bigText.ifBlank { text }
             val progress = extras.getInt(Notification.EXTRA_PROGRESS, 0)
             val maxProgress = extras.getInt(Notification.EXTRA_PROGRESS_MAX, 0)
+            val hasReply = findReplyAction(sbn.notification) != null
             val appName = runCatching {
-                val ai = packageManager.getApplicationInfo(pkg, 0)
+                val ai = packageManager.getApplicationInfo(sbn.packageName, 0)
                 packageManager.getApplicationLabel(ai).toString()
-            }.getOrDefault(pkg)
+            }.getOrDefault(sbn.packageName)
 
-            val iconBytes = getAppIconBytes(pkg)
+            val iconBytes = getAppIconBytes(sbn.packageName)
             sendBroadcast(Intent(NowBarActions.ACTION_LIVE_APP_UPDATE).apply {
                 putExtra(NowBarActions.EXTRA_ACTIVE, true)
-                putExtra(NowBarActions.EXTRA_PACKAGE, pkg)
+                putExtra(NowBarActions.EXTRA_NOTIF_KEY, sbn.key)
+                putExtra(NowBarActions.EXTRA_PACKAGE, sbn.packageName)
                 putExtra(NowBarActions.EXTRA_APP_NAME, appName)
                 putExtra(NowBarActions.EXTRA_TITLE, title.ifBlank { appName })
-                putExtra(NowBarActions.EXTRA_TEXT, text)
+                putExtra(NowBarActions.EXTRA_TEXT, bodyText)
                 putExtra(NowBarActions.EXTRA_PROGRESS, progress)
                 putExtra(NowBarActions.EXTRA_PROGRESS_MAX, maxProgress)
+                putExtra(NowBarActions.EXTRA_HAS_REPLY, hasReply)
                 iconBytes?.let { putExtra(NowBarActions.EXTRA_ART_BYTES, it) }
             })
+        }
+
+        val removed = activeNotifs.keys.filter { !currentKeys.contains(it) }
+        for (key in removed) {
+            activeNotifs.remove(key)
+            sendBroadcast(Intent(NowBarActions.ACTION_LIVE_APP_UPDATE).apply {
+                putExtra(NowBarActions.EXTRA_ACTIVE, false)
+                putExtra(NowBarActions.EXTRA_NOTIF_KEY, key)
+            })
+        }
+    }
+
+    private fun findReplyAction(notif: Notification): Pair<Notification.Action, RemoteInput>? {
+        val actions = notif.actions ?: return null
+        for (action in actions) {
+            val inputs = action.remoteInputs ?: continue
+            val ri = inputs.firstOrNull { it.allowFreeFormInput } ?: inputs.firstOrNull()
+            if (ri != null) return action to ri
+        }
+        return null
+    }
+
+    private fun sendInlineReply(sbn: StatusBarNotification, replyText: String) {
+        val (action, remoteInput) = findReplyAction(sbn.notification) ?: return
+        runCatching {
+            val replyIntent = Intent()
+            val bundle = Bundle().apply {
+                putCharSequence(remoteInput.resultKey, replyText)
+            }
+            RemoteInput.addResultsToIntent(arrayOf(remoteInput), replyIntent, bundle)
+            action.actionIntent.send(this, 0, replyIntent)
         }
     }
 

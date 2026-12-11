@@ -31,14 +31,16 @@ sealed class NowBarCard(val id: String) {
     ) : NowBarCard("charging")
 
     data class LiveApp(
+        val notifKey: String,
         val packageName: String,
         val appName: String,
         val title: String,
         val text: String,
         val progress: Int = 0,
         val maxProgress: Int = 0,
+        val hasReply: Boolean = false,
         val iconBytes: ByteArray? = null
-    ) : NowBarCard("live_$packageName")
+    ) : NowBarCard("live_$notifKey")
 }
 
 object NowBarActions {
@@ -46,6 +48,8 @@ object NowBarActions {
     const val ACTION_TIMER_UPDATE = "com.sweet.nowbar.ACTION_TIMER_UPDATE"
     const val ACTION_LIVE_APP_UPDATE = "com.sweet.nowbar.ACTION_LIVE_APP_UPDATE"
     const val ACTION_DISMISS_LIVE_APP = "com.sweet.nowbar.ACTION_DISMISS_LIVE_APP"
+    const val ACTION_OPEN_LIVE_APP = "com.sweet.nowbar.ACTION_OPEN_LIVE_APP"
+    const val ACTION_REPLY_LIVE_APP = "com.sweet.nowbar.ACTION_REPLY_LIVE_APP"
     const val ACTION_ALLOWED_APPS_CHANGED = "com.sweet.nowbar.ACTION_ALLOWED_APPS_CHANGED"
     const val ACTION_MEDIA_CONTROL = "com.sweet.nowbar.ACTION_MEDIA_CONTROL"
     const val ACTION_SETTINGS_CHANGED = "com.sweet.nowbar.ACTION_SETTINGS_CHANGED"
@@ -69,12 +73,14 @@ object NowBarActions {
     const val EXTRA_TEXT = "text"
     const val EXTRA_PROGRESS = "progress"
     const val EXTRA_PROGRESS_MAX = "progress_max"
-    const val EXTRA_CARD_ID = "card_id"
+    const val EXTRA_NOTIF_KEY = "notif_key"
+    const val EXTRA_HAS_REPLY = "has_reply"
+    const val EXTRA_REPLY_TEXT = "reply_text"
+    const val EXTRA_ALLOWED_APPS = "allowed_apps_list"
     const val EXTRA_CMD = "cmd"
     const val EXTRA_ENABLED = "enabled"
     const val EXTRA_SHOW_ON_HOME = "show_on_home"
     const val EXTRA_SHOW_CUSTOM_OVERLAY = "show_custom_overlay"
-    const val EXTRA_ALLOWED_APPS = "allowed_apps_list"
     const val EXTRA_KEEP_LONG_ALERTS = "keep_long_alerts"
     const val EXTRA_HIDE_LOCK_DUPLICATES = "hide_lock_duplicates"
     const val EXTRA_LOCK_Y = "lock_y"

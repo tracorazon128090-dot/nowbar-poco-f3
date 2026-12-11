@@ -31,7 +31,7 @@ class NowBarModule : IXposedHookLoadPackage {
     private var isKeyguardShowing = false
     private var moduleEnabled = true
     private var showOnHome = true
-    private var showCustomOverlay = false
+    private var showCustomOverlay = true
     private var lockX = 0
     private var lockY = 180
     private var homeX = 0
@@ -88,7 +88,7 @@ class NowBarModule : IXposedHookLoadPackage {
         try {
             val prefs = context.getSharedPreferences("nowbar_pos", Context.MODE_PRIVATE)
             AxDynamicBarHooks.allowedApps = prefs.getStringSet("allowed_apps", emptySet())?.toSet() ?: emptySet()
-            showCustomOverlay = prefs.getBoolean("show_custom_overlay", false)
+            showCustomOverlay = prefs.getBoolean("show_custom_overlay", true)
             lockX = prefs.getInt("lock_x", 0)
             lockY = prefs.getInt("lock_y", 180)
             homeX = prefs.getInt("home_x", 0)
@@ -98,6 +98,17 @@ class NowBarModule : IXposedHookLoadPackage {
             val wm = context.getSystemService(Context.WINDOW_SERVICE) as WindowManager
             val view = NowBarPillView(context).apply {
                 setAllowedVisible(showCustomOverlay)
+                onFocusRequested = { needsFocus ->
+                    val lp = windowParams
+                    if (lp != null) {
+                        lp.flags = if (needsFocus) {
+                            lp.flags and WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE.inv()
+                        } else {
+                            lp.flags or WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE
+                        }
+                        runCatching { wm.updateViewLayout(this, lp) }
+                    }
+                }
                 onPositionDragged = { dx, dy, finished ->
                     val lp = windowParams
                     if (lp != null) {
@@ -268,20 +279,23 @@ class NowBarModule : IXposedHookLoadPackage {
                     }
 
                     NowBarActions.ACTION_LIVE_APP_UPDATE -> {
-                        val pkg = intent.getStringExtra(NowBarActions.EXTRA_PACKAGE) ?: return
+                        val key = intent.getStringExtra(NowBarActions.EXTRA_NOTIF_KEY) ?: return
+                        val pkg = intent.getStringExtra(NowBarActions.EXTRA_PACKAGE) ?: ""
                         val active = intent.getBooleanExtra(NowBarActions.EXTRA_ACTIVE, false)
                         if (!active) {
-                            view.removeCard("live_$pkg")
+                            view.removeCard("live_$key")
                             return
                         }
                         view.updateCard(
                             NowBarCard.LiveApp(
+                                notifKey = key,
                                 packageName = pkg,
                                 appName = intent.getStringExtra(NowBarActions.EXTRA_APP_NAME) ?: pkg,
                                 title = intent.getStringExtra(NowBarActions.EXTRA_TITLE) ?: "",
                                 text = intent.getStringExtra(NowBarActions.EXTRA_TEXT) ?: "",
                                 progress = intent.getIntExtra(NowBarActions.EXTRA_PROGRESS, 0),
                                 maxProgress = intent.getIntExtra(NowBarActions.EXTRA_PROGRESS_MAX, 0),
+                                hasReply = intent.getBooleanExtra(NowBarActions.EXTRA_HAS_REPLY, false),
                                 iconBytes = intent.getByteArrayExtra(NowBarActions.EXTRA_ART_BYTES)
                             )
                         )
@@ -300,10 +314,7 @@ class NowBarModule : IXposedHookLoadPackage {
                     NowBarActions.ACTION_SETTINGS_CHANGED -> {
                         moduleEnabled = intent.getBooleanExtra(NowBarActions.EXTRA_ENABLED, true)
                         showOnHome = intent.getBooleanExtra(NowBarActions.EXTRA_SHOW_ON_HOME, true)
-                        showCustomOverlay = intent.getBooleanExtra(NowBarActions.EXTRA_SHOW_CUSTOM_OVERLAY, false)
-                        AxDynamicBarHooks.moveLockToBottom = !intent.getBooleanExtra(NowBarActions.EXTRA_HOME_TOP, true)
-                        AxDynamicBarHooks.lockYOffset = intent.getIntExtra(NowBarActions.EXTRA_LOCK_Y, 0)
-                        AxDynamicBarHooks.keepLongAlerts = intent.getBooleanExtra(NowBarActions.EXTRA_KEEP_LONG_ALERTS, true)
+                        showCustomOverlay = intent.getBooleanExtra(NowBarActions.EXTRA_SHOW_CUSTOM_OVERLAY, true)
                         AxDynamicBarHooks.hideLockDuplicates = intent.getBooleanExtra(NowBarActions.EXTRA_HIDE_LOCK_DUPLICATES, true)
                         lockY = intent.getIntExtra(NowBarActions.EXTRA_LOCK_Y, lockY)
                         homeY = intent.getIntExtra(NowBarActions.EXTRA_HOME_Y, homeY)
