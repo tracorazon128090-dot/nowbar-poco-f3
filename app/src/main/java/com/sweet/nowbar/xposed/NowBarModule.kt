@@ -40,6 +40,7 @@ class NowBarModule : IXposedHookLoadPackage {
     private var dozeAmount = 0f
     private var statusBarState = 0
     private var isKeyguardOccluded = false
+    private var isBouncerShowing = false
     private var smartPeekUntilMs = 0L
     private var isCardExpanded = false
     private var isReplyFocusActive = false
@@ -205,6 +206,68 @@ class NowBarModule : IXposedHookLoadPackage {
                     )
                 }
                 XposedBridge.log("NowBar: Hooked KeyguardStateControllerImpl for occlusion")
+            }
+
+            val bouncerClass = XposedHelpers.findClassIfExists(
+                "com.android.systemui.statusbar.phone.StatusBarKeyguardViewManager",
+                classLoader
+            )
+            if (bouncerClass != null) {
+                for (method in listOf("showPrimaryBouncer", "showBouncer")) {
+                    runCatching {
+                        XposedBridge.hookAllMethods(bouncerClass, method, object : XC_MethodHook() {
+                            override fun afterHookedMethod(param: MethodHookParam) {
+                                if (!isBouncerShowing) {
+                                    isBouncerShowing = true
+                                    mainHandler.post { updateVisibility() }
+                                }
+                            }
+                        })
+                    }
+                }
+                for (method in listOf("hideBouncer", "onKeyguardFadedAway", "reset")) {
+                    runCatching {
+                        XposedBridge.hookAllMethods(bouncerClass, method, object : XC_MethodHook() {
+                            override fun afterHookedMethod(param: MethodHookParam) {
+                                val showing = runCatching {
+                                    XposedHelpers.callMethod(param.thisObject, "primaryBouncerIsOrWillBeShowing") as? Boolean
+                                }.getOrNull() ?: false
+                                if (isBouncerShowing != showing) {
+                                    isBouncerShowing = showing
+                                    mainHandler.post { updateVisibility() }
+                                }
+                            }
+                        })
+                    }
+                }
+                XposedBridge.log("NowBar: Hooked StatusBarKeyguardViewManager for PIN/Bouncer hide")
+            }
+
+            val secContainer = XposedHelpers.findClassIfExists(
+                "com.android.keyguard.KeyguardSecurityContainerController",
+                classLoader
+            )
+            if (secContainer != null) {
+                runCatching {
+                    XposedBridge.hookAllMethods(secContainer, "startAppearAnimation", object : XC_MethodHook() {
+                        override fun afterHookedMethod(param: MethodHookParam) {
+                            if (!isBouncerShowing) {
+                                isBouncerShowing = true
+                                mainHandler.post { updateVisibility() }
+                            }
+                        }
+                    })
+                }
+                runCatching {
+                    XposedBridge.hookAllMethods(secContainer, "startDisappearAnimation", object : XC_MethodHook() {
+                        override fun afterHookedMethod(param: MethodHookParam) {
+                            if (isBouncerShowing) {
+                                isBouncerShowing = false
+                                mainHandler.post { updateVisibility() }
+                            }
+                        }
+                    })
+                }
             }
         } catch (t: Throwable) {
             XposedBridge.log("NowBar: hookKeyguardState warning: ${t.message}")
@@ -394,6 +457,9 @@ class NowBarModule : IXposedHookLoadPackage {
                     Intent.ACTION_USER_PRESENT -> {
                         val km = ctx.getSystemService(Context.KEYGUARD_SERVICE) as? KeyguardManager
                         isKeyguardShowing = km?.isKeyguardLocked ?: false
+                        if (intent.action == Intent.ACTION_SCREEN_OFF || intent.action == Intent.ACTION_USER_PRESENT || !isKeyguardShowing) {
+                            isBouncerShowing = false
+                        }
                         updateVisibility()
                     }
 
@@ -684,7 +750,7 @@ class NowBarModule : IXposedHookLoadPackage {
         val dispState = dm?.getDisplay(Display.DEFAULT_DISPLAY)?.state ?: Display.STATE_ON
         val isAodOrOff = !displayOn || ((isDozing || dozeAmount > 0.5f) && dispState != Display.STATE_ON)
 
-        val isRealLockScreen = isKeyguardShowing && !isAodOrOff && !isKeyguardOccluded && statusBarState != 2
+        val isRealLockScreen = isKeyguardShowing && !isAodOrOff && !isKeyguardOccluded && !isBouncerShowing && statusBarState != 2
         val isUnlockedStatusBar = !isKeyguardShowing && !isAodOrOff && statusBarPill && view.hasNonChargingCard()
         val isSmartUnlocked = !isKeyguardShowing && !isAodOrOff && showOnHome &&
             (isCardExpanded || SystemClock.elapsedRealtime() < smartPeekUntilMs)
