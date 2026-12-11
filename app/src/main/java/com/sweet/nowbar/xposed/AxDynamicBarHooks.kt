@@ -36,6 +36,9 @@ object AxDynamicBarHooks {
     var keepLongAlerts: Boolean = true
 
     @Volatile
+    var hideLockDuplicates: Boolean = true
+
+    @Volatile
     private var appContext: Context? = null
 
     fun install(classLoader: ClassLoader, contextProvider: () -> Context?) {
@@ -43,6 +46,7 @@ object AxDynamicBarHooks {
         hookKeyguardBatteryInfo(classLoader, contextProvider)
         hookSettings(classLoader)
         hookAutoDismiss(classLoader)
+        hookHideLockDuplicates(classLoader)
         hookExpandedPanelWindow(classLoader)
     }
 
@@ -88,12 +92,17 @@ object AxDynamicBarHooks {
                         val sbn = param.args[0] as? StatusBarNotification ?: return
                         if (!allowedApps.contains(sbn.packageName)) return
 
+                        val notif = sbn.notification ?: return
+                        val extras = notif.extras ?: Bundle()
+                        // Only route progress/ongoing notifications to PromotedOngoing;
+                        // normal messages stay in IslandEvent.Notification so Reply/Group/Dismiss work natively!
+                        val hasProgress = extras.getInt(Notification.EXTRA_PROGRESS_MAX, 0) > 0
+                        if (!hasProgress) return
+
                         val outer = runCatching {
                             XposedHelpers.getObjectField(param.thisObject, "this\$0")
                         }.getOrNull() ?: return
 
-                        val notif = sbn.notification ?: return
-                        val extras = notif.extras ?: Bundle()
                         runCatching {
                             XposedHelpers.callStaticMethod(
                                 mgrClass,
@@ -253,6 +262,40 @@ object AxDynamicBarHooks {
             XposedBridge.log("NowBar: Hooked AxDynamicBarInteractor.scheduleAutoDismiss")
         }.onFailure {
             XposedBridge.log("NowBar: scheduleAutoDismiss hook skipped: ${it.message}")
+        }
+    }
+
+    private fun hookHideLockDuplicates(classLoader: ClassLoader) {
+        val providerClass = XposedHelpers.findClassIfExists(
+            "com.android.systemui.statusbar.notification.interruption.KeyguardNotificationVisibilityProviderImpl",
+            classLoader
+        ) ?: return
+        val entryClass = XposedHelpers.findClassIfExists(
+            "com.android.systemui.statusbar.notification.collection.NotificationEntry",
+            classLoader
+        ) ?: return
+
+        runCatching {
+            XposedHelpers.findAndHookMethod(
+                providerClass,
+                "shouldHideNotification",
+                entryClass,
+                object : XC_MethodHook() {
+                    override fun beforeHookedMethod(param: MethodHookParam) {
+                        if (!hideLockDuplicates || allowedApps.isEmpty()) return
+                        val entry = param.args[0] ?: return
+                        val sbn = runCatching {
+                            XposedHelpers.callMethod(entry, "getSbn") as? StatusBarNotification
+                        }.getOrNull() ?: return
+                        if (allowedApps.contains(sbn.packageName)) {
+                            param.result = true
+                        }
+                    }
+                }
+            )
+            XposedBridge.log("NowBar: Hooked KeyguardNotificationVisibilityProviderImpl.shouldHideNotification")
+        }.onFailure {
+            XposedBridge.log("NowBar: hideLockDuplicates hook skipped: ${it.message}")
         }
     }
 }

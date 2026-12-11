@@ -55,9 +55,19 @@ class MainActivity : AppCompatActivity() {
         val longAlertsSwitch = MaterialSwitch(this).apply {
             text = "إبقاء إشعارات Dynamic Bar ظاهرة 30 ثانية"
             isChecked = prefs.getBoolean("keep_long_alerts", true)
-            setPadding(0, 0, 0, dp(14))
+            setPadding(0, 0, 0, dp(10))
             setOnCheckedChangeListener { _, isChecked ->
                 prefs.edit().putBoolean("keep_long_alerts", isChecked).apply()
+                pushSettings()
+            }
+        }
+
+        val hideDupSwitch = MaterialSwitch(this).apply {
+            text = "إخفاء الإشعارات المكررة من شاشة القفل (تظهر في الشيبس فقط)"
+            isChecked = prefs.getBoolean("hide_lock_duplicates", true)
+            setPadding(0, 0, 0, dp(14))
+            setOnCheckedChangeListener { _, isChecked ->
+                prefs.edit().putBoolean("hide_lock_duplicates", isChecked).apply()
                 pushSettings()
             }
         }
@@ -107,6 +117,7 @@ class MainActivity : AppCompatActivity() {
         root.addView(subtitle)
         root.addView(bottomSwitch)
         root.addView(longAlertsSwitch)
+        root.addView(hideDupSwitch)
         root.addView(lockYLabel)
         root.addView(lockYSeek)
         root.addView(notifStatusView)
@@ -135,6 +146,7 @@ class MainActivity : AppCompatActivity() {
             putExtra(NowBarActions.EXTRA_LOCK_Y, prefs.getInt("lock_y", 160))
             putExtra(NowBarActions.EXTRA_HOME_TOP, prefs.getBoolean("home_top", true))
             putExtra(NowBarActions.EXTRA_KEEP_LONG_ALERTS, prefs.getBoolean("keep_long_alerts", true))
+            putExtra(NowBarActions.EXTRA_HIDE_LOCK_DUPLICATES, prefs.getBoolean("hide_lock_duplicates", true))
         })
     }
 
