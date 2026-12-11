@@ -33,8 +33,7 @@ import com.sweet.nowbar.model.NowBarCard
 import kotlin.math.abs
 
 /**
- * Samsung One UI 7 style Now Bar pill + expandable card built programmatically
- * so it can run safely inside com.android.systemui without resource ID conflicts.
+ * Samsung Galaxy S25 One UI 7 style Now Bar pill + stacked card peek + expandable card.
  */
 class NowBarPillView(context: Context) : FrameLayout(context) {
 
@@ -46,12 +45,23 @@ class NowBarPillView(context: Context) : FrameLayout(context) {
     private val autoCollapseHandler = Handler(Looper.getMainLooper())
     private val autoCollapseRunnable = Runnable { collapse() }
 
+    // Subtle stacked card peek underneath when multiple cards are active
+    private val stackPeek = View(context).apply {
+        background = GradientDrawable().apply {
+            setColor(Color.parseColor("#661C1E26"))
+            cornerRadius = dp(28).toFloat()
+            setStroke(dp(1), Color.parseColor("#22FFFFFF"))
+        }
+        visibility = View.GONE
+    }
+
     private val container = LinearLayout(context).apply {
         orientation = LinearLayout.VERTICAL
         gravity = Gravity.CENTER
-        setPadding(dp(14), dp(8), dp(14), dp(8))
+        minimumWidth = dp(232)
+        setPadding(dp(14), dp(10), dp(14), dp(10))
         background = createPillBackground(false, Color.parseColor("#E616181F"))
-        elevation = dp(10).toFloat()
+        elevation = dp(12).toFloat()
     }
 
     private val compactRow = LinearLayout(context).apply {
@@ -59,13 +69,22 @@ class NowBarPillView(context: Context) : FrameLayout(context) {
         gravity = Gravity.CENTER_VERTICAL
     }
 
-    private val artView = makeRoundedArtView(context, dp(28), dp(14).toFloat()).apply {
+    private val artView = makeRoundedArtView(context, dp(34), dp(17).toFloat()).apply {
         visibility = View.GONE
     }
 
-    private val iconView = TextView(context).apply {
-        setTextSize(TypedValue.COMPLEX_UNIT_SP, 15f)
-        setPadding(0, 0, dp(8), 0)
+    private val iconBadge = ImageView(context).apply {
+        scaleType = ImageView.ScaleType.CENTER_INSIDE
+        setPadding(dp(6), dp(6), dp(6), dp(6))
+        background = GradientDrawable().apply {
+            setColor(Color.parseColor("#24FFFFFF"))
+            shape = GradientDrawable.OVAL
+        }
+    }
+
+    private val textColumn = LinearLayout(context).apply {
+        orientation = LinearLayout.VERTICAL
+        gravity = Gravity.CENTER_VERTICAL
     }
 
     private val compactTitle = TextView(context).apply {
@@ -74,37 +93,39 @@ class NowBarPillView(context: Context) : FrameLayout(context) {
         typeface = Typeface.create("sans-serif-medium", Typeface.NORMAL)
         maxLines = 1
         ellipsize = TextUtils.TruncateAt.END
-        maxWidth = dp(185)
+        maxWidth = dp(175)
     }
 
-    private val quickPlayBtn = TextView(context).apply {
-        setTextColor(Color.WHITE)
-        setTextSize(TypedValue.COMPLEX_UNIT_SP, 13f)
-        setPadding(dp(10), dp(2), dp(2), dp(2))
+    private val compactSub = TextView(context).apply {
+        setTextColor(Color.parseColor("#B3FFFFFF"))
+        setTextSize(TypedValue.COMPLEX_UNIT_SP, 11.5f)
+        maxLines = 1
+        ellipsize = TextUtils.TruncateAt.END
+        maxWidth = dp(175)
+    }
+
+    private val quickPlayBtn = ImageView(context).apply {
+        scaleType = ImageView.ScaleType.CENTER_INSIDE
+        setPadding(dp(6), dp(6), dp(6), dp(6))
+        background = GradientDrawable().apply {
+            setColor(Color.parseColor("#22FFFFFF"))
+            shape = GradientDrawable.OVAL
+        }
         visibility = View.GONE
         setOnClickListener { sendMediaCmd("toggle") }
     }
 
     private val dotsIndicator = TextView(context).apply {
         setTextColor(Color.parseColor("#99FFFFFF"))
-        setTextSize(TypedValue.COMPLEX_UNIT_SP, 11f)
-        setPadding(dp(8), 0, 0, 0)
+        setTextSize(TypedValue.COMPLEX_UNIT_SP, 10.5f)
+        setPadding(dp(6), 0, 0, 0)
     }
 
     private val expandedSection = LinearLayout(context).apply {
         orientation = LinearLayout.VERTICAL
         gravity = Gravity.CENTER
         visibility = View.GONE
-        setPadding(0, dp(10), 0, dp(4))
-    }
-
-    private val expandedSubtitle = TextView(context).apply {
-        setTextColor(Color.parseColor("#CCFFFFFF"))
-        setTextSize(TypedValue.COMPLEX_UNIT_SP, 12.5f)
-        maxLines = 1
-        ellipsize = TextUtils.TruncateAt.END
-        gravity = Gravity.CENTER
-        setPadding(0, 0, 0, dp(10))
+        setPadding(0, dp(12), 0, dp(4))
     }
 
     private val controlsRow = LinearLayout(context).apply {
@@ -145,27 +166,38 @@ class NowBarPillView(context: Context) : FrameLayout(context) {
     })
 
     init {
-        val artLp = LinearLayout.LayoutParams(dp(28), dp(28)).apply {
-            marginEnd = dp(8)
-        }
+        val artLp = LinearLayout.LayoutParams(dp(34), dp(34)).apply { marginEnd = dp(10) }
+        val badgeLp = LinearLayout.LayoutParams(dp(34), dp(34)).apply { marginEnd = dp(10) }
+        val textLp = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
+        val playLp = LinearLayout.LayoutParams(dp(30), dp(30)).apply { marginStart = dp(8) }
+
+        textColumn.addView(compactTitle)
+        textColumn.addView(compactSub)
+
         compactRow.addView(artView, artLp)
-        compactRow.addView(iconView)
-        compactRow.addView(compactTitle)
-        compactRow.addView(quickPlayBtn)
+        compactRow.addView(iconBadge, badgeLp)
+        compactRow.addView(textColumn, textLp)
+        compactRow.addView(quickPlayBtn, playLp)
         compactRow.addView(dotsIndicator)
 
-        expandedSection.addView(expandedSubtitle)
         expandedSection.addView(controlsRow)
 
         container.addView(compactRow)
         container.addView(expandedSection)
 
-        val params = LayoutParams(
+        val peekLp = LayoutParams(dp(208), dp(42), Gravity.BOTTOM or Gravity.CENTER_HORIZONTAL).apply {
+            topMargin = dp(6)
+        }
+        addView(stackPeek, peekLp)
+
+        val mainLp = LayoutParams(
             ViewGroup.LayoutParams.WRAP_CONTENT,
             ViewGroup.LayoutParams.WRAP_CONTENT,
             Gravity.CENTER
-        )
-        addView(container, params)
+        ).apply {
+            bottomMargin = dp(5)
+        }
+        addView(container, mainLp)
 
         setOnTouchListener { _, event ->
             if (event.action == MotionEvent.ACTION_DOWN) {
@@ -241,6 +273,9 @@ class NowBarPillView(context: Context) : FrameLayout(context) {
         }
         visibility = View.VISIBLE
         val card = cards[currentIndex]
+
+        container.minimumWidth = dp(if (isExpanded) 292 else 232)
+        stackPeek.visibility = if (!isExpanded && cards.size > 1) View.VISIBLE else View.GONE
         dotsIndicator.text = if (cards.size > 1) "${currentIndex + 1}/${cards.size}" else ""
         dotsIndicator.visibility = if (cards.size > 1) View.VISIBLE else View.GONE
 
@@ -250,7 +285,7 @@ class NowBarPillView(context: Context) : FrameLayout(context) {
                     runCatching { BitmapFactory.decodeByteArray(it, 0, it.size) }.getOrNull()
                 }
                 if (bmp != null) {
-                    val artSize = dp(if (isExpanded) 56 else 28)
+                    val artSize = dp(if (isExpanded) 58 else 34)
                     artView.layoutParams = (artView.layoutParams as LinearLayout.LayoutParams).apply {
                         width = artSize
                         height = artSize
@@ -258,48 +293,47 @@ class NowBarPillView(context: Context) : FrameLayout(context) {
                     }
                     artView.setImageBitmap(bmp)
                     artView.visibility = View.VISIBLE
-                    iconView.visibility = View.GONE
+                    iconBadge.visibility = View.GONE
                     val accent = extractDarkAccentColor(bmp)
                     container.background = createMediaGradientBackground(isExpanded, accent)
                 } else {
                     artView.visibility = View.GONE
-                    iconView.visibility = View.VISIBLE
-                    iconView.text = if (card.isPlaying) "🎵" else "⏸"
+                    iconBadge.visibility = View.VISIBLE
+                    iconBadge.setImageDrawable(NowBarIcons.musicNote())
                     container.background = createPillBackground(isExpanded, Color.parseColor("#E616181F"))
                 }
 
                 compactTitle.text = card.title.ifBlank { "Media Playing" }
-                quickPlayBtn.text = if (card.isPlaying) "⏸" else "▶"
+                compactSub.text = card.artist.ifBlank { card.packageName }
+                compactSub.visibility = View.VISIBLE
+                quickPlayBtn.setImageDrawable(if (card.isPlaying) NowBarIcons.pause() else NowBarIcons.play())
                 quickPlayBtn.visibility = if (isExpanded) View.GONE else View.VISIBLE
-                expandedSubtitle.text = card.artist.ifBlank { card.packageName }
                 buildMediaControls(card)
             }
 
             is NowBarCard.Timer -> {
                 artView.visibility = View.GONE
-                iconView.visibility = View.VISIBLE
+                iconBadge.visibility = View.VISIBLE
+                iconBadge.setImageDrawable(NowBarIcons.timer())
                 quickPlayBtn.visibility = View.GONE
-                iconView.text = "⏱"
                 container.background = createPillBackground(isExpanded, Color.parseColor("#E6241B12"))
-                compactTitle.text = "${card.label}: ${card.remainingText}"
-                expandedSubtitle.text = if (card.isRunning) "Timer Running" else "Timer Paused"
+                compactTitle.text = card.remainingText.ifBlank { "00:00" }
+                compactSub.text = card.label.ifBlank { "Timer" }
+                compactSub.visibility = View.VISIBLE
                 buildOpenAppControl(card.packageName, "Open Clock")
             }
 
             is NowBarCard.Charging -> {
                 artView.visibility = View.GONE
-                iconView.visibility = View.VISIBLE
+                iconBadge.visibility = View.VISIBLE
+                iconBadge.setImageDrawable(NowBarIcons.bolt())
                 quickPlayBtn.visibility = View.GONE
-                iconView.text = if (card.isFastCharging) "⚡" else "🔋"
                 val radius = dp(if (isExpanded) 26 else 32).toFloat()
                 container.background = createChargingProgressBackground(card.level, radius)
                 val wattSuffix = if (card.wattText.isNotBlank()) " · ${card.wattText}" else ""
-                compactTitle.text = "${card.level}% · ${card.statusText}$wattSuffix"
-                expandedSubtitle.text = if (card.isFastCharging) {
-                    "Turbo / Fast Charging$wattSuffix"
-                } else {
-                    "Charging$wattSuffix"
-                }
+                compactTitle.text = "${card.level}% ${card.statusText}"
+                compactSub.text = if (wattSuffix.isNotBlank()) wattSuffix.trimStart(' ', '·') else "Battery"
+                compactSub.visibility = View.VISIBLE
                 controlsRow.removeAllViews()
             }
         }
@@ -309,40 +343,54 @@ class NowBarPillView(context: Context) : FrameLayout(context) {
 
     private fun buildMediaControls(card: NowBarCard.Media) {
         controlsRow.removeAllViews()
-        controlsRow.addView(createActionButton("⏮") { sendMediaCmd("prev") })
-        controlsRow.addView(createActionButton(if (card.isPlaying) "⏸" else "▶") { sendMediaCmd("toggle") })
-        controlsRow.addView(createActionButton("⏭") { sendMediaCmd("next") })
+        controlsRow.addView(createIconButton(NowBarIcons.prev(), false) { sendMediaCmd("prev") })
+        controlsRow.addView(
+            createIconButton(if (card.isPlaying) NowBarIcons.pause() else NowBarIcons.play(), true) {
+                sendMediaCmd("toggle")
+            }
+        )
+        controlsRow.addView(createIconButton(NowBarIcons.next(), false) { sendMediaCmd("next") })
     }
 
     private fun buildOpenAppControl(pkg: String, label: String) {
         controlsRow.removeAllViews()
-        controlsRow.addView(createActionButton(label) {
-            val launch = context.packageManager.getLaunchIntentForPackage(pkg)
-            if (launch != null) {
-                launch.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-                context.startActivity(launch)
+        val btn = TextView(context).apply {
+            text = label
+            setTextColor(Color.WHITE)
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 13f)
+            typeface = Typeface.create("sans-serif-medium", Typeface.NORMAL)
+            setPadding(dp(18), dp(8), dp(18), dp(8))
+            background = GradientDrawable().apply {
+                setColor(Color.parseColor("#2AFFFFFF"))
+                cornerRadius = dp(20).toFloat()
             }
-        })
+            setOnClickListener {
+                scheduleAutoCollapseIfExpanded()
+                val launch = context.packageManager.getLaunchIntentForPackage(pkg)
+                if (launch != null) {
+                    launch.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                    context.startActivity(launch)
+                }
+            }
+        }
+        controlsRow.addView(btn)
     }
 
-    private fun createActionButton(text: String, onClick: () -> Unit): TextView {
-        return TextView(context).apply {
-            this.text = text
-            setTextColor(Color.WHITE)
-            setTextSize(TypedValue.COMPLEX_UNIT_SP, 14f)
-            setPadding(dp(14), dp(6), dp(14), dp(6))
+    private fun createIconButton(drawable: Drawable, primary: Boolean, onClick: () -> Unit): ImageView {
+        val size = dp(if (primary) 42 else 36)
+        val pad = dp(if (primary) 10 else 9)
+        return ImageView(context).apply {
+            setImageDrawable(drawable)
+            scaleType = ImageView.ScaleType.CENTER_INSIDE
+            setPadding(pad, pad, pad, pad)
             background = GradientDrawable().apply {
-                setColor(Color.parseColor("#26FFFFFF"))
-                cornerRadius = dp(18).toFloat()
+                setColor(Color.parseColor(if (primary) "#3DFFFFFF" else "#20FFFFFF"))
+                shape = GradientDrawable.OVAL
             }
-            val lp = LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.WRAP_CONTENT,
-                ViewGroup.LayoutParams.WRAP_CONTENT
-            ).apply {
-                marginStart = dp(6)
-                marginEnd = dp(6)
+            layoutParams = LinearLayout.LayoutParams(size, size).apply {
+                marginStart = dp(8)
+                marginEnd = dp(8)
             }
-            layoutParams = lp
             setOnClickListener {
                 scheduleAutoCollapseIfExpanded()
                 onClick()
@@ -427,8 +475,8 @@ class NowBarPillView(context: Context) : FrameLayout(context) {
         val innerGradient = GradientDrawable(
             GradientDrawable.Orientation.LEFT_RIGHT,
             intArrayOf(
-                Color.parseColor("#554ECCA3"),
-                Color.parseColor("#8822C55E")
+                Color.parseColor("#5530D158"),
+                Color.parseColor("#8834C759")
             )
         ).apply {
             cornerRadius = radiusPx
