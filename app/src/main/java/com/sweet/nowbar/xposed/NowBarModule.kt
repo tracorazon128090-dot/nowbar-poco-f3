@@ -624,7 +624,7 @@ class NowBarModule : IXposedHookLoadPackage {
                 }
                 lp.gravity = Gravity.TOP or Gravity.CENTER_HORIZONTAL
                 lp.x = 0
-                lp.y = if (isCardExpanded) (8 * density).toInt() else (6 * density).toInt()
+                lp.y = if (isCardExpanded) (32 * density).toInt() else (6 * density).toInt()
             } else {
                 lp.flags = lp.flags and WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS.inv()
                 lp.gravity = if (homeTop) {

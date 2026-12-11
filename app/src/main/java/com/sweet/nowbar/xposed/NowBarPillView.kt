@@ -691,8 +691,7 @@ class NowBarPillView(context: Context) : FrameLayout(context) {
                 compactSub.text = if (isExpanded) "${card.statusText} • $timerStr" else timerStr
                 compactSub.visibility = if (isSlimMini) View.GONE else View.VISIBLE
 
-                expandedInfoText.text = "📞 ${card.callerName}\n${card.statusText} • $timerStr"
-                expandedInfoText.visibility = View.VISIBLE
+                expandedInfoText.visibility = View.GONE
 
                 controlsRow.removeAllViews()
                 if (cards.size > 1) {
@@ -706,6 +705,7 @@ class NowBarPillView(context: Context) : FrameLayout(context) {
                     closeReplyBox()
                     context.sendBroadcast(Intent(NowBarActions.ACTION_OPEN_LIVE_APP).apply {
                         putExtra(NowBarActions.EXTRA_NOTIF_KEY, card.notifKey)
+                        putExtra(NowBarActions.EXTRA_PACKAGE, card.packageName)
                     })
                     collapse()
                 })
@@ -909,6 +909,7 @@ class NowBarPillView(context: Context) : FrameLayout(context) {
                     closeReplyBox()
                     context.sendBroadcast(Intent(NowBarActions.ACTION_OPEN_LIVE_APP).apply {
                         putExtra(NowBarActions.EXTRA_NOTIF_KEY, card.notifKey)
+                        putExtra(NowBarActions.EXTRA_PACKAGE, card.packageName)
                     })
                     collapse()
                 })

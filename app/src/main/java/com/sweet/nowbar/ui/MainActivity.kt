@@ -215,6 +215,25 @@ class MainActivity : AppCompatActivity() {
             }
         }
 
+        val restartSysUiBtn = MaterialButton(this).apply {
+            text = "🔄 إعادة تشغيل SystemUI (بالروت)"
+            setOnClickListener {
+                Thread {
+                    val ok = runCatching {
+                        val proc = Runtime.getRuntime().exec(arrayOf("su", "-c", "killall com.android.systemui || pkill -f com.android.systemui"))
+                        proc.waitFor() == 0
+                    }.getOrDefault(false)
+                    runOnUiThread {
+                        Toast.makeText(
+                            this@MainActivity,
+                            if (ok) "جاري إعادة تشغيل SystemUI..." else "تعذر الحصول على صلاحية الروت (su)",
+                            Toast.LENGTH_SHORT
+                        ).show()
+                    }
+                }.start()
+            }
+        }
+
         root.addView(title)
         root.addView(subtitle)
         root.addView(enableSwitch)
@@ -232,6 +251,7 @@ class MainActivity : AppCompatActivity() {
         root.addView(clearTestBtn)
         root.addView(diagBtn)
         root.addView(copyDiagBtn)
+        root.addView(restartSysUiBtn)
         root.addView(diagStatusView)
 
         setContentView(ScrollView(this).apply { addView(root) })

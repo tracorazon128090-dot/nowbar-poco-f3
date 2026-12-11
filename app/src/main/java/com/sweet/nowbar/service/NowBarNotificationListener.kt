@@ -1,5 +1,6 @@
 package com.sweet.nowbar.service
 
+import android.app.ActivityOptions
 import android.app.Notification
 import android.app.RemoteInput
 import android.content.BroadcastReceiver
@@ -50,13 +51,28 @@ class NowBarNotificationListener : NotificationListenerService() {
                 NowBarActions.ACTION_OPEN_LIVE_APP -> {
                     val key = intent.getStringExtra(NowBarActions.EXTRA_NOTIF_KEY) ?: return
                     val sbn = activeNotifs[key]
+                    val pkg = sbn?.packageName ?: intent.getStringExtra(NowBarActions.EXTRA_PACKAGE)
                     val ci = sbn?.notification?.contentIntent
+                    var opened = false
                     if (ci != null) {
-                        runCatching { ci.send() }
-                    } else if (sbn != null) {
-                        packageManager.getLaunchIntentForPackage(sbn.packageName)?.let {
+                        opened = runCatching {
+                            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
+                                val opts = ActivityOptions.makeBasic()
+                                    .setPendingIntentBackgroundActivityStartMode(
+                                        ActivityOptions.MODE_BACKGROUND_ACTIVITY_START_ALLOWED
+                                    )
+                                    .toBundle()
+                                ci.send(context, 0, null, null, null, null, opts)
+                            } else {
+                                ci.send()
+                            }
+                            true
+                        }.getOrDefault(false)
+                    }
+                    if (!opened && !pkg.isNullOrBlank()) {
+                        packageManager.getLaunchIntentForPackage(pkg)?.let {
                             it.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-                            startActivity(it)
+                            runCatching { startActivity(it) }
                         }
                     }
                 }
