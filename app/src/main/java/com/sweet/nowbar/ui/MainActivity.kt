@@ -150,6 +150,13 @@ class MainActivity : AppCompatActivity() {
             }
         }
 
+        val appPickerBtn = MaterialButton(this).apply {
+            text = "اختيار التطبيقات (تفعيل أي تطبيق على Now Bar)"
+            setOnClickListener {
+                startActivity(Intent(this@MainActivity, AppPickerActivity::class.java))
+            }
+        }
+
         val testBtn = MaterialButton(this).apply {
             text = "تجربة عرض Now Bar الآن"
             setOnClickListener {
@@ -177,6 +184,7 @@ class MainActivity : AppCompatActivity() {
         root.addView(scaleSeek)
         root.addView(notifStatusView)
         root.addView(grantNotifBtn)
+        root.addView(appPickerBtn)
         root.addView(testBtn)
 
         setContentView(ScrollView(this).apply { addView(root) })

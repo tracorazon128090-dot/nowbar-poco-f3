@@ -6,6 +6,9 @@ import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
+import android.graphics.Bitmap
+import android.graphics.Canvas
+import android.graphics.drawable.BitmapDrawable
 import android.media.MediaMetadata
 import android.media.session.MediaController
 import android.media.session.MediaSessionManager
@@ -19,6 +22,8 @@ class NowBarNotificationListener : NotificationListenerService() {
 
     private var mediaSessionManager: MediaSessionManager? = null
     private var activeController: MediaController? = null
+    private val activeLivePackages = HashSet<String>()
+    private val appIconCache = HashMap<String, ByteArray>()
 
     private val sessionListener = MediaSessionManager.OnActiveSessionsChangedListener { controllers ->
         bindTopController(controllers)
@@ -36,15 +41,19 @@ class NowBarNotificationListener : NotificationListenerService() {
 
     private val mediaControlReceiver = object : BroadcastReceiver() {
         override fun onReceive(context: Context, intent: Intent) {
-            if (intent.action != NowBarActions.ACTION_MEDIA_CONTROL) return
-            val controller = activeController ?: return
-            val controls = controller.transportControls
-            when (intent.getStringExtra(NowBarActions.EXTRA_CMD)) {
-                "prev" -> controls.skipToPrevious()
-                "next" -> controls.skipToNext()
-                "toggle" -> {
-                    val state = controller.playbackState?.state
-                    if (state == PlaybackState.STATE_PLAYING) controls.pause() else controls.play()
+            when (intent.action) {
+                NowBarActions.ACTION_ALLOWED_APPS_CHANGED -> scanLiveAppNotifications()
+                NowBarActions.ACTION_MEDIA_CONTROL -> {
+                    val controller = activeController ?: return
+                    val controls = controller.transportControls
+                    when (intent.getStringExtra(NowBarActions.EXTRA_CMD)) {
+                        "prev" -> controls.skipToPrevious()
+                        "next" -> controls.skipToNext()
+                        "toggle" -> {
+                            val state = controller.playbackState?.state
+                            if (state == PlaybackState.STATE_PLAYING) controls.pause() else controls.play()
+                        }
+                    }
                 }
             }
         }
@@ -60,7 +69,10 @@ class NowBarNotificationListener : NotificationListenerService() {
             bindTopController(mediaSessionManager?.getActiveSessions(component))
         }
 
-        val filter = IntentFilter(NowBarActions.ACTION_MEDIA_CONTROL)
+        val filter = IntentFilter().apply {
+            addAction(NowBarActions.ACTION_MEDIA_CONTROL)
+            addAction(NowBarActions.ACTION_ALLOWED_APPS_CHANGED)
+        }
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
             registerReceiver(mediaControlReceiver, filter, Context.RECEIVER_EXPORTED)
         } else {
@@ -68,6 +80,7 @@ class NowBarNotificationListener : NotificationListenerService() {
         }
 
         scanTimerNotifications()
+        scanLiveAppNotifications()
     }
 
     override fun onListenerDisconnected() {
@@ -79,10 +92,12 @@ class NowBarNotificationListener : NotificationListenerService() {
 
     override fun onNotificationPosted(sbn: StatusBarNotification?) {
         scanTimerNotifications()
+        scanLiveAppNotifications()
     }
 
     override fun onNotificationRemoved(sbn: StatusBarNotification?) {
         scanTimerNotifications()
+        scanLiveAppNotifications()
     }
 
     private fun bindTopController(controllers: List<MediaController>?) {
@@ -167,5 +182,76 @@ class NowBarNotificationListener : NotificationListenerService() {
             }
         }
         sendBroadcast(intent)
+    }
+
+    private fun scanLiveAppNotifications() {
+        val prefs = getSharedPreferences("nowbar_prefs", Context.MODE_PRIVATE)
+        val allowed = prefs.getStringSet("allowed_apps", emptySet()) ?: emptySet()
+        val list = runCatching { activeNotifications }.getOrNull().orEmpty()
+
+        val latestByPkg = HashMap<String, StatusBarNotification>()
+        for (sbn in list) {
+            if (!allowed.contains(sbn.packageName)) continue
+            val prev = latestByPkg[sbn.packageName]
+            val hasProgress = sbn.notification.extras.getInt(Notification.EXTRA_PROGRESS_MAX, 0) > 0
+            val prevProgress = prev?.notification?.extras?.getInt(Notification.EXTRA_PROGRESS_MAX, 0) ?: 0
+            if (prev == null || (hasProgress && prevProgress == 0) || sbn.postTime > prev.postTime) {
+                latestByPkg[sbn.packageName] = sbn
+            }
+        }
+
+        // Remove cards for packages that no longer have notifications or were disabled
+        val toRemove = activeLivePackages.filter { !latestByPkg.containsKey(it) }
+        for (pkg in toRemove) {
+            activeLivePackages.remove(pkg)
+            sendBroadcast(Intent(NowBarActions.ACTION_LIVE_APP_UPDATE).apply {
+                putExtra(NowBarActions.EXTRA_ACTIVE, false)
+                putExtra(NowBarActions.EXTRA_PACKAGE, pkg)
+            })
+        }
+
+        for ((pkg, sbn) in latestByPkg) {
+            activeLivePackages.add(pkg)
+            val extras = sbn.notification.extras
+            val title = extras.getCharSequence(Notification.EXTRA_TITLE)?.toString().orEmpty()
+            val text = extras.getCharSequence(Notification.EXTRA_TEXT)?.toString().orEmpty()
+            val progress = extras.getInt(Notification.EXTRA_PROGRESS, 0)
+            val maxProgress = extras.getInt(Notification.EXTRA_PROGRESS_MAX, 0)
+            val appName = runCatching {
+                val ai = packageManager.getApplicationInfo(pkg, 0)
+                packageManager.getApplicationLabel(ai).toString()
+            }.getOrDefault(pkg)
+
+            val iconBytes = getAppIconBytes(pkg)
+            sendBroadcast(Intent(NowBarActions.ACTION_LIVE_APP_UPDATE).apply {
+                putExtra(NowBarActions.EXTRA_ACTIVE, true)
+                putExtra(NowBarActions.EXTRA_PACKAGE, pkg)
+                putExtra(NowBarActions.EXTRA_APP_NAME, appName)
+                putExtra(NowBarActions.EXTRA_TITLE, title.ifBlank { appName })
+                putExtra(NowBarActions.EXTRA_TEXT, text)
+                putExtra(NowBarActions.EXTRA_PROGRESS, progress)
+                putExtra(NowBarActions.EXTRA_PROGRESS_MAX, maxProgress)
+                iconBytes?.let { putExtra(NowBarActions.EXTRA_ART_BYTES, it) }
+            })
+        }
+    }
+
+    private fun getAppIconBytes(pkg: String): ByteArray? {
+        appIconCache[pkg]?.let { return it }
+        return runCatching {
+            val d = packageManager.getApplicationIcon(pkg)
+            val bmp = if (d is BitmapDrawable && d.bitmap != null) {
+                Bitmap.createScaledBitmap(d.bitmap, 64, 64, true)
+            } else {
+                Bitmap.createBitmap(64, 64, Bitmap.Config.ARGB_8888).also { b ->
+                    val c = Canvas(b)
+                    d.setBounds(0, 0, 64, 64)
+                    d.draw(c)
+                }
+            }
+            val stream = java.io.ByteArrayOutputStream()
+            bmp.compress(Bitmap.CompressFormat.PNG, 90, stream)
+            stream.toByteArray().also { appIconCache[pkg] = it }
+        }.getOrNull()
     }
 }

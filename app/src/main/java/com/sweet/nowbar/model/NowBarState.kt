@@ -29,11 +29,24 @@ sealed class NowBarCard(val id: String) {
         val tempText: String = "",
         val timeLeftText: String = ""
     ) : NowBarCard("charging")
+
+    data class LiveApp(
+        val packageName: String,
+        val appName: String,
+        val title: String,
+        val text: String,
+        val progress: Int = 0,
+        val maxProgress: Int = 0,
+        val iconBytes: ByteArray? = null
+    ) : NowBarCard("live_$packageName")
 }
 
 object NowBarActions {
     const val ACTION_MEDIA_UPDATE = "com.sweet.nowbar.ACTION_MEDIA_UPDATE"
     const val ACTION_TIMER_UPDATE = "com.sweet.nowbar.ACTION_TIMER_UPDATE"
+    const val ACTION_LIVE_APP_UPDATE = "com.sweet.nowbar.ACTION_LIVE_APP_UPDATE"
+    const val ACTION_DISMISS_LIVE_APP = "com.sweet.nowbar.ACTION_DISMISS_LIVE_APP"
+    const val ACTION_ALLOWED_APPS_CHANGED = "com.sweet.nowbar.ACTION_ALLOWED_APPS_CHANGED"
     const val ACTION_MEDIA_CONTROL = "com.sweet.nowbar.ACTION_MEDIA_CONTROL"
     const val ACTION_SETTINGS_CHANGED = "com.sweet.nowbar.ACTION_SETTINGS_CHANGED"
 
@@ -52,6 +65,11 @@ object NowBarActions {
     const val EXTRA_TIME_LEFT = "time_left"
     const val EXTRA_LABEL = "label"
     const val EXTRA_REMAINING = "remaining"
+    const val EXTRA_APP_NAME = "app_name"
+    const val EXTRA_TEXT = "text"
+    const val EXTRA_PROGRESS = "progress"
+    const val EXTRA_PROGRESS_MAX = "progress_max"
+    const val EXTRA_CARD_ID = "card_id"
     const val EXTRA_CMD = "cmd"
     const val EXTRA_ENABLED = "enabled"
     const val EXTRA_SHOW_ON_HOME = "show_on_home"

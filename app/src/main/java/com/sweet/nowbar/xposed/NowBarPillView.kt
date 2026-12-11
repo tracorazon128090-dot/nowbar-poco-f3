@@ -495,6 +495,64 @@ class NowBarPillView(context: Context) : FrameLayout(context) {
                     playChargingPop()
                 }
             }
+
+            is NowBarCard.LiveApp -> {
+                val bmp = card.iconBytes?.let {
+                    runCatching { BitmapFactory.decodeByteArray(it, 0, it.size) }.getOrNull()
+                }
+                if (bmp != null) {
+                    val iconSize = dp(if (isExpanded) 42 else 30)
+                    artView.layoutParams = (artView.layoutParams as LinearLayout.LayoutParams).apply {
+                        width = iconSize
+                        height = iconSize
+                        marginEnd = dp(10)
+                    }
+                    artView.setImageBitmap(bmp)
+                    artView.visibility = View.VISIBLE
+                    iconBadge.visibility = View.GONE
+                    val accent = extractDarkAccentColor(bmp)
+                    container.background = createMediaGradientBackground(isExpanded, accent)
+                } else {
+                    artView.visibility = View.GONE
+                    iconBadge.visibility = View.VISIBLE
+                    iconBadge.setImageDrawable(NowBarIcons.bolt(Color.parseColor("#0A84FF")))
+                    container.background = createPillBackground(isExpanded, Color.parseColor("#F512141A"))
+                }
+
+                waveformView.setPlaying(false)
+                waveformView.visibility = View.GONE
+                quickPlayBtn.visibility = View.GONE
+
+                compactTitle.text = card.title.ifBlank { card.appName }
+                compactSub.text = card.text.ifBlank { card.appName }
+                compactSub.visibility = View.VISIBLE
+
+                expandedInfoText.text = if (card.text.isNotBlank()) "${card.appName}: ${card.text}" else card.appName
+                expandedInfoText.visibility = View.VISIBLE
+
+                if (card.maxProgress > 0) {
+                    val ratio = ((card.progress.toDouble() / card.maxProgress.toDouble()) * 1000.0).toInt().coerceIn(0, 1000)
+                    mediaProgressBar.progress = ratio
+                    val pct = (ratio / 10).coerceIn(0, 100)
+                    mediaTimeText.text = "$pct%"
+                    mediaProgressRow.visibility = View.VISIBLE
+                } else {
+                    mediaProgressRow.visibility = View.GONE
+                }
+
+                controlsRow.removeAllViews()
+                controlsRow.addView(createTextChip("فتح ${card.appName}") {
+                    val launch = context.packageManager.getLaunchIntentForPackage(card.packageName)
+                    if (launch != null) {
+                        launch.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                        context.startActivity(launch)
+                        collapse()
+                    }
+                })
+                controlsRow.addView(createTextChip("إخفاء") {
+                    removeCard(card.id)
+                })
+            }
         }
 
         expandedSection.visibility = if (isExpanded) View.VISIBLE else View.GONE
@@ -513,26 +571,38 @@ class NowBarPillView(context: Context) : FrameLayout(context) {
 
     private fun buildOpenAppControl(pkg: String, label: String) {
         controlsRow.removeAllViews()
-        val btn = TextView(context).apply {
+        controlsRow.addView(createTextChip(label) {
+            val launch = context.packageManager.getLaunchIntentForPackage(pkg)
+            if (launch != null) {
+                launch.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                context.startActivity(launch)
+            }
+        })
+    }
+
+    private fun createTextChip(label: String, onClick: () -> Unit): TextView {
+        return TextView(context).apply {
             text = label
             setTextColor(Color.WHITE)
-            setTextSize(TypedValue.COMPLEX_UNIT_SP, 13f)
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 12.5f)
             typeface = Typeface.create("sans-serif-medium", Typeface.NORMAL)
-            setPadding(dp(18), dp(8), dp(18), dp(8))
+            setPadding(dp(16), dp(7), dp(16), dp(7))
             background = GradientDrawable().apply {
                 setColor(Color.parseColor("#2AFFFFFF"))
                 cornerRadius = dp(20).toFloat()
             }
+            layoutParams = LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT
+            ).apply {
+                marginStart = dp(6)
+                marginEnd = dp(6)
+            }
             setOnClickListener {
                 scheduleAutoCollapseIfExpanded()
-                val launch = context.packageManager.getLaunchIntentForPackage(pkg)
-                if (launch != null) {
-                    launch.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-                    context.startActivity(launch)
-                }
+                onClick()
             }
         }
-        controlsRow.addView(btn)
     }
 
     private fun createIconButton(drawable: Drawable, primary: Boolean, onClick: () -> Unit): ImageView {

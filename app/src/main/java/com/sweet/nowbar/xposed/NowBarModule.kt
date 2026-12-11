@@ -146,6 +146,7 @@ class NowBarModule : IXposedHookLoadPackage {
             addAction(Intent.ACTION_CONFIGURATION_CHANGED)
             addAction(NowBarActions.ACTION_MEDIA_UPDATE)
             addAction(NowBarActions.ACTION_TIMER_UPDATE)
+            addAction(NowBarActions.ACTION_LIVE_APP_UPDATE)
             addAction(NowBarActions.ACTION_SETTINGS_CHANGED)
         }
 
@@ -254,6 +255,26 @@ class NowBarModule : IXposedHookLoadPackage {
                                 remainingText = intent.getStringExtra(NowBarActions.EXTRA_REMAINING) ?: "",
                                 isRunning = intent.getBooleanExtra(NowBarActions.EXTRA_IS_PLAYING, true),
                                 packageName = intent.getStringExtra(NowBarActions.EXTRA_PACKAGE) ?: ""
+                            )
+                        )
+                    }
+
+                    NowBarActions.ACTION_LIVE_APP_UPDATE -> {
+                        val pkg = intent.getStringExtra(NowBarActions.EXTRA_PACKAGE) ?: return
+                        val active = intent.getBooleanExtra(NowBarActions.EXTRA_ACTIVE, false)
+                        if (!active) {
+                            view.removeCard("live_$pkg")
+                            return
+                        }
+                        view.updateCard(
+                            NowBarCard.LiveApp(
+                                packageName = pkg,
+                                appName = intent.getStringExtra(NowBarActions.EXTRA_APP_NAME) ?: pkg,
+                                title = intent.getStringExtra(NowBarActions.EXTRA_TITLE) ?: "",
+                                text = intent.getStringExtra(NowBarActions.EXTRA_TEXT) ?: "",
+                                progress = intent.getIntExtra(NowBarActions.EXTRA_PROGRESS, 0),
+                                maxProgress = intent.getIntExtra(NowBarActions.EXTRA_PROGRESS_MAX, 0),
+                                iconBytes = intent.getByteArrayExtra(NowBarActions.EXTRA_ART_BYTES)
                             )
                         )
                     }
