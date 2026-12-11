@@ -1,5 +1,6 @@
 package com.sweet.nowbar.xposed
 
+import android.app.KeyguardManager
 import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
@@ -29,8 +30,8 @@ class NowBarModule : IXposedHookLoadPackage {
     private var isKeyguardShowing = false
     private var moduleEnabled = true
     private var showOnHome = true
-    private var lockY = 140
-    private var homeY = 80
+    private var lockY = 180
+    private var homeY = 12
     private var homeTop = true
 
     override fun handleLoadPackage(lpparam: XC_LoadPackage.LoadPackageParam) {
@@ -72,31 +73,7 @@ class NowBarModule : IXposedHookLoadPackage {
     }
 
     private fun hookKeyguardState(classLoader: ClassLoader) {
-        try {
-            val clazz = XposedHelpers.findClassIfExists(
-                "com.android.systemui.statusbar.policy.KeyguardStateControllerImpl",
-                classLoader
-            ) ?: return
-
-            XposedHelpers.findAndHookMethod(
-                clazz,
-                "notifyKeyguardChanged",
-                object : XC_MethodHook() {
-                    override fun afterHookedMethod(param: MethodHookParam) {
-                        val showing = runCatching {
-                            XposedHelpers.getBooleanField(param.thisObject, "mShowing")
-                        }.getOrDefault(false)
-                        if (isKeyguardShowing != showing) {
-                            isKeyguardShowing = showing
-                            Handler(Looper.getMainLooper()).post { updateVisibility() }
-                        }
-                    }
-                }
-            )
-            XposedBridge.log("NowBar: Hooked KeyguardStateControllerImpl")
-        } catch (t: Throwable) {
-            XposedBridge.log("NowBar: KeyguardState hook skipped: ${t.message}")
-        }
+        // Handled reliably via KeyguardManager + screen/unlock broadcasts in registerReceivers()
     }
 
     private fun attachOverlay(context: Context) {
@@ -132,6 +109,9 @@ class NowBarModule : IXposedHookLoadPackage {
     private fun registerReceivers(context: Context) {
         val filter = IntentFilter().apply {
             addAction(Intent.ACTION_BATTERY_CHANGED)
+            addAction(Intent.ACTION_SCREEN_ON)
+            addAction(Intent.ACTION_SCREEN_OFF)
+            addAction(Intent.ACTION_USER_PRESENT)
             addAction(NowBarActions.ACTION_MEDIA_UPDATE)
             addAction(NowBarActions.ACTION_TIMER_UPDATE)
             addAction(NowBarActions.ACTION_SETTINGS_CHANGED)
@@ -141,6 +121,17 @@ class NowBarModule : IXposedHookLoadPackage {
             override fun onReceive(ctx: Context, intent: Intent) {
                 val view = pillView ?: return
                 when (intent.action) {
+                    Intent.ACTION_SCREEN_ON,
+                    Intent.ACTION_SCREEN_OFF,
+                    Intent.ACTION_USER_PRESENT -> {
+                        val km = ctx.getSystemService(Context.KEYGUARD_SERVICE) as? KeyguardManager
+                        val locked = km?.isKeyguardLocked ?: false
+                        if (isKeyguardShowing != locked) {
+                            isKeyguardShowing = locked
+                            updateVisibility()
+                        }
+                    }
+
                     Intent.ACTION_BATTERY_CHANGED -> {
                         val status = intent.getIntExtra(BatteryManager.EXTRA_STATUS, -1)
                         val isCharging = status == BatteryManager.BATTERY_STATUS_CHARGING ||

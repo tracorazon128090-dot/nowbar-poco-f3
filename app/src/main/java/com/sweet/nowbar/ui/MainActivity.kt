@@ -72,13 +72,13 @@ class MainActivity : AppCompatActivity() {
         }
 
         val lockYLabel = TextView(this).apply {
-            val v = prefs.getInt("lock_y", 140)
+            val v = prefs.getInt("lock_y", 180)
             text = "ارتفاع شاشة القفل (من الأسفل): $v px"
             textSize = 14f
         }
         val lockYSeek = SeekBar(this).apply {
             max = 500
-            progress = prefs.getInt("lock_y", 140)
+            progress = prefs.getInt("lock_y", 180)
             setPadding(0, dp(6), 0, dp(16))
             setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
                 override fun onProgressChanged(sb: SeekBar?, p: Int, fromUser: Boolean) {
@@ -94,13 +94,13 @@ class MainActivity : AppCompatActivity() {
         }
 
         val homeYLabel = TextView(this).apply {
-            val v = prefs.getInt("home_y", 80)
+            val v = prefs.getInt("home_y", 12)
             text = "إزاحة الشاشة الرئيسية: $v px"
             textSize = 14f
         }
         val homeYSeek = SeekBar(this).apply {
             max = 400
-            progress = prefs.getInt("home_y", 80)
+            progress = prefs.getInt("home_y", 12)
             setPadding(0, dp(6), 0, dp(20))
             setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
                 override fun onProgressChanged(sb: SeekBar?, p: Int, fromUser: Boolean) {
@@ -171,8 +171,8 @@ class MainActivity : AppCompatActivity() {
         sendBroadcast(Intent(NowBarActions.ACTION_SETTINGS_CHANGED).apply {
             putExtra(NowBarActions.EXTRA_ENABLED, prefs.getBoolean("enabled", true))
             putExtra(NowBarActions.EXTRA_SHOW_ON_HOME, prefs.getBoolean("show_on_home", true))
-            putExtra(NowBarActions.EXTRA_LOCK_Y, prefs.getInt("lock_y", 140))
-            putExtra(NowBarActions.EXTRA_HOME_Y, prefs.getInt("home_y", 80))
+            putExtra(NowBarActions.EXTRA_LOCK_Y, prefs.getInt("lock_y", 180))
+            putExtra(NowBarActions.EXTRA_HOME_Y, prefs.getInt("home_y", 12))
             putExtra(NowBarActions.EXTRA_HOME_TOP, prefs.getBoolean("home_top", true))
         })
     }

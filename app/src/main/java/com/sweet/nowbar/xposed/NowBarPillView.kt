@@ -59,10 +59,17 @@ class NowBarPillView(context: Context) : FrameLayout(context) {
     private val container = LinearLayout(context).apply {
         orientation = LinearLayout.VERTICAL
         gravity = Gravity.CENTER
-        minimumWidth = dp(232)
-        setPadding(dp(14), dp(10), dp(14), dp(10))
-        background = createPillBackground(false, Color.parseColor("#E616181F"))
+        minimumWidth = dp(200)
+        setPadding(dp(12), dp(7), dp(12), dp(7))
+        background = createPillBackground(false, Color.parseColor("#F014161D"))
         elevation = dp(12).toFloat()
+        outlineProvider = object : ViewOutlineProvider() {
+            override fun getOutline(view: View, outline: Outline) {
+                val r = dp(if (isExpanded) 24 else 30).toFloat()
+                outline.setRoundRect(0, 0, view.width, view.height, r)
+            }
+        }
+        clipToOutline = true
     }
 
     private val compactRow = LinearLayout(context).apply {
