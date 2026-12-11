@@ -22,6 +22,7 @@ import com.google.android.material.button.MaterialButton
 import com.google.android.material.materialswitch.MaterialSwitch
 import com.sweet.nowbar.model.NowBarActions
 import java.util.concurrent.ConcurrentHashMap
+import java.util.concurrent.Executors
 
 class AppPickerActivity : AppCompatActivity() {
 
@@ -37,6 +38,7 @@ class AppPickerActivity : AppCompatActivity() {
     private var showSelectedOnly = false
     private var currentQuery = ""
     private val iconCache = ConcurrentHashMap<String, Drawable>()
+    private val iconExecutor = Executors.newFixedThreadPool(2)
     private lateinit var headerView: TextView
     private lateinit var adapter: AppAdapter
 
@@ -224,21 +226,23 @@ class AppPickerActivity : AppCompatActivity() {
             val iconView = row.findViewWithTag<ImageView>("icon")
             val cached = iconCache[entry.packageName]
             if (cached != null) {
-                iconView.setImageDrawable(cached)
+                iconView.setImageDrawable(cached.constantState?.newDrawable(resources)?.mutate() ?: cached)
             } else {
                 iconView.setImageResource(android.R.drawable.sym_def_app_icon)
                 iconView.setTag(android.R.id.icon, entry.packageName)
-                Thread {
+                iconExecutor.execute {
                     val d = runCatching { packageManager.getApplicationIcon(entry.packageName) }.getOrNull()
                     if (d != null) {
                         iconCache[entry.packageName] = d
                         iconView.post {
                             if (iconView.getTag(android.R.id.icon) == entry.packageName) {
-                                iconView.setImageDrawable(d)
+                                runCatching {
+                                    iconView.setImageDrawable(d.constantState?.newDrawable(resources)?.mutate() ?: d)
+                                }
                             }
                         }
                     }
-                }.start()
+                }
             }
 
             row.findViewWithTag<TextView>("title").text = entry.label
@@ -249,5 +253,10 @@ class AppPickerActivity : AppCompatActivity() {
             sw.setOnCheckedChangeListener { _, isChecked -> toggleApp(entry, isChecked) }
             return row
         }
+    }
+
+    override fun onDestroy() {
+        runCatching { iconExecutor.shutdownNow() }
+        super.onDestroy()
     }
 }

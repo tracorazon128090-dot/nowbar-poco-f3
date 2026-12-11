@@ -281,8 +281,16 @@ class NowBarModule : IXposedHookLoadPackage {
                 runCatching {
                     XposedBridge.hookAllMethods(shadeMgr, "onPanelExpansionChanged", object : XC_MethodHook() {
                         override fun afterHookedMethod(param: MethodHookParam) {
-                            val fraction = (param.args.firstOrNull() as? Float) ?: 0f
-                            val expanded = (param.args.getOrNull(1) as? Boolean) ?: false
+                            val first = param.args.firstOrNull()
+                            var fraction = 0f
+                            var expanded = false
+                            if (first is Float) {
+                                fraction = first
+                                expanded = (param.args.getOrNull(1) as? Boolean) ?: false
+                            } else if (first != null) {
+                                fraction = runCatching { XposedHelpers.getFloatField(first, "fraction") }.getOrDefault(0f)
+                                expanded = runCatching { XposedHelpers.getBooleanField(first, "expanded") }.getOrDefault(false)
+                            }
                             val shadeOpen = expanded || fraction > 0.05f
                             if (isShadeExpanded != shadeOpen) {
                                 isShadeExpanded = shadeOpen
