@@ -19,6 +19,7 @@ import android.transition.TransitionManager
 import android.util.TypedValue
 import android.view.GestureDetector
 import android.view.Gravity
+import android.view.HapticFeedbackConstants
 import android.view.MotionEvent
 import android.view.View
 import android.view.ViewGroup
@@ -42,6 +43,11 @@ class NowBarPillView(context: Context) : FrameLayout(context) {
     private var isExpanded = false
     private var allowedVisible = true
     private var wasChargingActive = false
+    private var isDraggingPosition = false
+    private var lastRawX = 0f
+    private var lastRawY = 0f
+
+    var onPositionDragged: ((dx: Int, dy: Int, finished: Boolean) -> Unit)? = null
 
     private val autoCollapseHandler = Handler(Looper.getMainLooper())
     private val autoCollapseRunnable = Runnable { collapse() }
@@ -148,6 +154,14 @@ class NowBarPillView(context: Context) : FrameLayout(context) {
     private val gestureDetector = GestureDetector(context, object : GestureDetector.SimpleOnGestureListener() {
         override fun onDown(e: MotionEvent): Boolean = true
 
+        override fun onLongPress(e: MotionEvent) {
+            isDraggingPosition = true
+            lastRawX = e.rawX
+            lastRawY = e.rawY
+            performHapticFeedback(HapticFeedbackConstants.LONG_PRESS)
+            container.animate().scaleX(1.06f).scaleY(1.06f).setDuration(120L).start()
+        }
+
         override fun onSingleTapConfirmed(e: MotionEvent): Boolean {
             toggleExpanded()
             return true
@@ -216,6 +230,25 @@ class NowBarPillView(context: Context) : FrameLayout(context) {
         addView(container, mainLp)
 
         setOnTouchListener { _, event ->
+            if (isDraggingPosition) {
+                when (event.actionMasked) {
+                    MotionEvent.ACTION_MOVE -> {
+                        val dx = (event.rawX - lastRawX).toInt()
+                        val dy = (event.rawY - lastRawY).toInt()
+                        if (dx != 0 || dy != 0) {
+                            lastRawX = event.rawX
+                            lastRawY = event.rawY
+                            onPositionDragged?.invoke(dx, dy, false)
+                        }
+                    }
+                    MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
+                        isDraggingPosition = false
+                        container.animate().scaleX(1f).scaleY(1f).setDuration(140L).start()
+                        onPositionDragged?.invoke(0, 0, true)
+                    }
+                }
+                return@setOnTouchListener true
+            }
             if (event.action == MotionEvent.ACTION_DOWN) {
                 scheduleAutoCollapseIfExpanded()
             }

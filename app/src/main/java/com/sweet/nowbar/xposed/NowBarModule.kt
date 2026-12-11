@@ -30,7 +30,9 @@ class NowBarModule : IXposedHookLoadPackage {
     private var isKeyguardShowing = false
     private var moduleEnabled = true
     private var showOnHome = true
+    private var lockX = 0
     private var lockY = 180
+    private var homeX = 0
     private var homeY = 12
     private var homeTop = true
 
@@ -79,8 +81,36 @@ class NowBarModule : IXposedHookLoadPackage {
     private fun attachOverlay(context: Context) {
         if (pillView != null) return
         try {
+            val prefs = context.getSharedPreferences("nowbar_pos", Context.MODE_PRIVATE)
+            lockX = prefs.getInt("lock_x", 0)
+            lockY = prefs.getInt("lock_y", 180)
+            homeX = prefs.getInt("home_x", 0)
+            homeY = prefs.getInt("home_y", 12)
+            homeTop = prefs.getBoolean("home_top", true)
+
             val wm = context.getSystemService(Context.WINDOW_SERVICE) as WindowManager
-            val view = NowBarPillView(context)
+            val view = NowBarPillView(context).apply {
+                onPositionDragged = { dx, dy, finished ->
+                    val lp = windowParams
+                    if (lp != null) {
+                        lp.x += dx
+                        val isBottom = isKeyguardShowing || !homeTop
+                        lp.y = if (isBottom) lp.y - dy else lp.y + dy
+                        runCatching { wm.updateViewLayout(this, lp) }
+                        if (finished) {
+                            if (isKeyguardShowing) {
+                                lockX = lp.x
+                                lockY = lp.y
+                                prefs.edit().putInt("lock_x", lockX).putInt("lock_y", lockY).apply()
+                            } else {
+                                homeX = lp.x
+                                homeY = lp.y
+                                prefs.edit().putInt("home_x", homeX).putInt("home_y", homeY).apply()
+                            }
+                        }
+                    }
+                }
+            }
             val lp = WindowManager.LayoutParams(
                 WindowManager.LayoutParams.WRAP_CONTENT,
                 WindowManager.LayoutParams.WRAP_CONTENT,
@@ -225,6 +255,7 @@ class NowBarModule : IXposedHookLoadPackage {
         runCatching {
             if (isKeyguardShowing) {
                 lp.gravity = Gravity.BOTTOM or Gravity.CENTER_HORIZONTAL
+                lp.x = lockX
                 lp.y = lockY
             } else {
                 lp.gravity = if (homeTop) {
@@ -232,6 +263,7 @@ class NowBarModule : IXposedHookLoadPackage {
                 } else {
                     Gravity.BOTTOM or Gravity.CENTER_HORIZONTAL
                 }
+                lp.x = homeX
                 lp.y = homeY
             }
             wm.updateViewLayout(view, lp)
