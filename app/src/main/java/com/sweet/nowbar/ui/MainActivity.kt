@@ -88,9 +88,19 @@ class MainActivity : AppCompatActivity() {
         val hideDupSwitch = MaterialSwitch(this).apply {
             text = "إخفاء الإشعارات المكررة من شاشة القفل"
             isChecked = prefs.getBoolean("hide_lock_duplicates", true)
-            setPadding(0, 0, 0, dp(20))
+            setPadding(0, 0, 0, dp(10))
             setOnCheckedChangeListener { _, isChecked ->
                 prefs.edit().putBoolean("hide_lock_duplicates", isChecked).apply()
+                pushSettings()
+            }
+        }
+
+        val hideLockContentSwitch = MaterialSwitch(this).apply {
+            text = "إخفاء محتوى الرسائل ومنع الرد قبل فتح القفل (بصمة/وجه)"
+            isChecked = prefs.getBoolean("hide_lock_content", true)
+            setPadding(0, 0, 0, dp(20))
+            setOnCheckedChangeListener { _, isChecked ->
+                prefs.edit().putBoolean("hide_lock_content", isChecked).apply()
                 pushSettings()
             }
         }
@@ -163,6 +173,7 @@ class MainActivity : AppCompatActivity() {
         root.addView(enableSwitch)
         root.addView(homeSwitch)
         root.addView(hideDupSwitch)
+        root.addView(hideLockContentSwitch)
         root.addView(notifStatusView)
         root.addView(grantNotifBtn)
         root.addView(appPickerBtn)
@@ -234,6 +245,7 @@ class MainActivity : AppCompatActivity() {
             putExtra(NowBarActions.EXTRA_SHOW_ON_HOME, prefs.getBoolean("show_on_home", false))
             putExtra(NowBarActions.EXTRA_SHOW_CUSTOM_OVERLAY, true)
             putExtra(NowBarActions.EXTRA_HIDE_LOCK_DUPLICATES, prefs.getBoolean("hide_lock_duplicates", true))
+            putExtra(NowBarActions.EXTRA_HIDE_LOCK_CONTENT, prefs.getBoolean("hide_lock_content", true))
         })
         val allowed = prefs.getStringSet("allowed_apps", emptySet()) ?: emptySet()
         sendBroadcast(Intent(NowBarActions.ACTION_ALLOWED_APPS_CHANGED).apply {

@@ -86,6 +86,7 @@ object NowBarActions {
     const val EXTRA_SHOW_CUSTOM_OVERLAY = "show_custom_overlay"
     const val EXTRA_KEEP_LONG_ALERTS = "keep_long_alerts"
     const val EXTRA_HIDE_LOCK_DUPLICATES = "hide_lock_duplicates"
+    const val EXTRA_HIDE_LOCK_CONTENT = "hide_lock_content"
     const val EXTRA_LOCK_Y = "lock_y"
     const val EXTRA_HOME_Y = "home_y"
     const val EXTRA_HOME_TOP = "home_top"

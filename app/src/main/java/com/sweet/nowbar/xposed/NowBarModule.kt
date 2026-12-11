@@ -19,6 +19,7 @@ import android.os.SystemClock
 import android.view.Display
 import android.view.Gravity
 import android.view.View
+import android.view.WindowInsets
 import android.view.WindowManager
 import com.sweet.nowbar.model.NowBarActions
 import com.sweet.nowbar.model.NowBarCard
@@ -41,6 +42,8 @@ class NowBarModule : IXposedHookLoadPackage {
     private var isKeyguardOccluded = false
     private var smartPeekUntilMs = 0L
     private var isCardExpanded = false
+    private var isReplyFocusActive = false
+    private var hideLockContent = true
     private var lastUserActivityMs = 0L
     private var wasChargingPlugged = false
     private var moduleEnabled = true
@@ -56,6 +59,20 @@ class NowBarModule : IXposedHookLoadPackage {
     private var lastShouldShow: Boolean = false
     private val mainHandler by lazy(LazyThreadSafetyMode.NONE) { Handler(Looper.getMainLooper()) }
     private val smartPeekClearRunnable = Runnable { updateVisibility() }
+    private val lockPrivacyPollRunnable = object : Runnable {
+        override fun run() {
+            val ctx = systemContext ?: return
+            val view = pillView ?: return
+            if (isKeyguardShowing && hideLockContent && isDisplayInteractiveAndOn(ctx)) {
+                val km = ctx.getSystemService(Context.KEYGUARD_SERVICE) as? KeyguardManager
+                val locked = km?.isDeviceLocked ?: false
+                view.setPrivacyLocked(locked)
+                if (locked) {
+                    mainHandler.postDelayed(this, 800L)
+                }
+            }
+        }
+    }
 
     override fun handleLoadPackage(lpparam: XC_LoadPackage.LoadPackageParam) {
         if (lpparam.packageName == "com.sweet.nowbar") {
@@ -199,6 +216,7 @@ class NowBarModule : IXposedHookLoadPackage {
             val prefs = context.getSharedPreferences("nowbar_pos", Context.MODE_PRIVATE)
             AxDynamicBarHooks.allowedApps = prefs.getStringSet("allowed_apps", emptySet())?.toSet() ?: emptySet()
             showCustomOverlay = prefs.getBoolean("show_custom_overlay", true)
+            hideLockContent = prefs.getBoolean("hide_lock_content", true)
             lockX = prefs.getInt("lock_x", 0)
             lockY = prefs.getInt("lock_y", 180)
             homeX = prefs.getInt("home_x", 0)
@@ -209,6 +227,7 @@ class NowBarModule : IXposedHookLoadPackage {
             val view = NowBarPillView(context).apply {
                 setAllowedVisible(showCustomOverlay)
                 onFocusRequested = { needsFocus ->
+                    isReplyFocusActive = needsFocus
                     val lp = windowParams
                     if (lp != null) {
                         lp.flags = if (needsFocus) {
@@ -216,7 +235,41 @@ class NowBarModule : IXposedHookLoadPackage {
                         } else {
                             lp.flags or WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE
                         }
-                        runCatching { wm.updateViewLayout(this, lp) }
+                        lp.softInputMode = WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE
+                        if (needsFocus) {
+                            val imeBottom = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+                                rootWindowInsets?.getInsets(WindowInsets.Type.ime())?.bottom ?: 0
+                            } else 0
+                            val fallbackLift = (context.resources.displayMetrics.heightPixels * 0.39f).toInt()
+                            val targetY = if (imeBottom > 0) imeBottom + (14 * context.resources.displayMetrics.density).toInt() else fallbackLift
+                            val isBottom = isKeyguardShowing || !homeTop
+                            if (isBottom) {
+                                lp.y = maxOf(lp.y, targetY)
+                            }
+                            runCatching { wm.updateViewLayout(this, lp) }
+                        } else {
+                            runCatching { wm.updateViewLayout(this, lp) }
+                            applyWindowPosition()
+                        }
+                    }
+                }
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+                    setOnApplyWindowInsetsListener { v, insets ->
+                        if (isReplyFocusActive) {
+                            val imeBottom = insets.getInsets(WindowInsets.Type.ime()).bottom
+                            if (imeBottom > 0) {
+                                val lp = windowParams
+                                val isBottom = isKeyguardShowing || !homeTop
+                                if (lp != null && isBottom) {
+                                    val desiredY = imeBottom + (14 * v.resources.displayMetrics.density).toInt()
+                                    if (lp.y != desiredY) {
+                                        lp.y = desiredY
+                                        runCatching { wm.updateViewLayout(v, lp) }
+                                    }
+                                }
+                            }
+                        }
+                        insets
                     }
                 }
                 onUserInteraction = {
@@ -468,11 +521,15 @@ class NowBarModule : IXposedHookLoadPackage {
                         showOnHome = intent.getBooleanExtra(NowBarActions.EXTRA_SHOW_ON_HOME, true)
                         showCustomOverlay = intent.getBooleanExtra(NowBarActions.EXTRA_SHOW_CUSTOM_OVERLAY, true)
                         AxDynamicBarHooks.hideLockDuplicates = intent.getBooleanExtra(NowBarActions.EXTRA_HIDE_LOCK_DUPLICATES, true)
+                        hideLockContent = intent.getBooleanExtra(NowBarActions.EXTRA_HIDE_LOCK_CONTENT, true)
                         lockY = intent.getIntExtra(NowBarActions.EXTRA_LOCK_Y, lockY)
                         homeY = intent.getIntExtra(NowBarActions.EXTRA_HOME_Y, homeY)
                         homeTop = intent.getBooleanExtra(NowBarActions.EXTRA_HOME_TOP, homeTop)
                         ctx.getSharedPreferences("nowbar_pos", Context.MODE_PRIVATE)
-                            .edit().putBoolean("show_custom_overlay", showCustomOverlay).apply()
+                            .edit()
+                            .putBoolean("show_custom_overlay", showCustomOverlay)
+                            .putBoolean("hide_lock_content", hideLockContent)
+                            .apply()
                         val scale = intent.getFloatExtra(NowBarActions.EXTRA_PILL_SCALE, 1.0f)
                         view.setPillScale(scale)
                         applyWindowPosition()
@@ -512,6 +569,7 @@ class NowBarModule : IXposedHookLoadPackage {
         val wm = windowManager ?: return
         val view = pillView ?: return
         val lp = windowParams ?: return
+        if (isReplyFocusActive) return
         runCatching {
             if (isKeyguardShowing) {
                 lp.gravity = Gravity.BOTTOM or Gravity.CENTER_HORIZONTAL
@@ -581,6 +639,13 @@ class NowBarModule : IXposedHookLoadPackage {
 
         val shouldShow = moduleEnabled && showCustomOverlay && !isLandscape && (isRealLockScreen || isSmartUnlocked)
         lastShouldShow = shouldShow
+
+        val privacyLocked = isKeyguardShowing && hideLockContent && (km?.isDeviceLocked ?: false)
+        view.setPrivacyLocked(privacyLocked)
+        mainHandler.removeCallbacks(lockPrivacyPollRunnable)
+        if (privacyLocked && displayOn) {
+            mainHandler.postDelayed(lockPrivacyPollRunnable, 800L)
+        }
 
         applyWindowPosition()
         view.setAllowedVisible(shouldShow)

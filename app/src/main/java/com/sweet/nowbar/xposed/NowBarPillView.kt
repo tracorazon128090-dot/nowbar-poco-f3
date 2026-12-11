@@ -51,6 +51,7 @@ class NowBarPillView(context: Context) : FrameLayout(context) {
     private var currentIndex = 0
     private var isExpanded = false
     private var allowedVisible = true
+    private var isPrivacyLocked = false
     private var wasChargingActive = false
     private var isDraggingPosition = false
     private var lastRawX = 0f
@@ -417,6 +418,16 @@ class NowBarPillView(context: Context) : FrameLayout(context) {
 
     fun getCardCount(): Int = cards.size
 
+    fun setPrivacyLocked(locked: Boolean) {
+        if (isPrivacyLocked != locked) {
+            isPrivacyLocked = locked
+            if (locked) {
+                closeReplyBox()
+            }
+            render()
+        }
+    }
+
     fun setPillScale(scale: Float) {
         val s = scale.coerceIn(0.75f, 1.35f)
         scaleX = s
@@ -495,8 +506,14 @@ class NowBarPillView(context: Context) : FrameLayout(context) {
                     putExtra(NowBarActions.EXTRA_NOTIF_KEY, notifKey)
                     putExtra(NowBarActions.EXTRA_REPLY_TEXT, txt)
                 })
-                closeReplyBox()
-                scheduleAutoCollapseIfExpanded()
+                replySendBtn.text = "تم ✓"
+                replySendBtn.isEnabled = false
+                replyInput.postDelayed({
+                    replySendBtn.text = "إرسال"
+                    replySendBtn.isEnabled = true
+                    closeReplyBox()
+                    scheduleAutoCollapseIfExpanded()
+                }, 650L)
             }
         }
     }
@@ -730,14 +747,22 @@ class NowBarPillView(context: Context) : FrameLayout(context) {
                 waveformView.visibility = View.GONE
                 quickPlayBtn.visibility = View.GONE
 
-                compactTitle.text = card.title.ifBlank { card.appName }
-                compactSub.text = if (isExpanded) card.appName else card.text.ifBlank { card.appName }
+                compactTitle.text = if (isPrivacyLocked) card.appName else card.title.ifBlank { card.appName }
+                compactSub.text = when {
+                    isPrivacyLocked -> "🔒 افتح القفل لعرض الرسالة"
+                    isExpanded -> card.appName
+                    else -> card.text.ifBlank { card.appName }
+                }
                 compactSub.visibility = View.VISIBLE
 
-                expandedInfoText.text = card.text.ifBlank { card.appName }
+                expandedInfoText.text = if (isPrivacyLocked) {
+                    "🔒 افتح القفل بالبصمة أو الوجه لعرض الرسالة والرد"
+                } else {
+                    card.text.ifBlank { card.appName }
+                }
                 expandedInfoText.visibility = View.VISIBLE
 
-                if (card.maxProgress > 0) {
+                if (!isPrivacyLocked && card.maxProgress > 0) {
                     val ratio = ((card.progress.toDouble() / card.maxProgress.toDouble()) * 1000.0).toInt().coerceIn(0, 1000)
                     mediaProgressBar.progress = ratio
                     val pct = (ratio / 10).coerceIn(0, 100)
@@ -755,7 +780,7 @@ class NowBarPillView(context: Context) : FrameLayout(context) {
                         animateCardSwitch(false)
                     })
                 }
-                if (card.hasReply) {
+                if (card.hasReply && !isPrivacyLocked) {
                     controlsRow.addView(createTextChip("رد") {
                         autoCollapseHandler.removeCallbacks(autoCollapseRunnable)
                         openReplyBox(card.notifKey)
