@@ -50,7 +50,8 @@ sealed class NowBarCard(val id: String) {
         val hasReply: Boolean = false,
         val iconBytes: ByteArray? = null,
         val otpCode: String = "",
-        val categoryTag: String = ""
+        val categoryTag: String = "",
+        val postedAtMs: Long = 0L
     ) : NowBarCard("live_$notifKey")
 }
 
@@ -60,6 +61,7 @@ object NowBarActions {
     const val ACTION_CALL_UPDATE = "com.sweet.nowbar.ACTION_CALL_UPDATE"
     const val ACTION_LIVE_APP_UPDATE = "com.sweet.nowbar.ACTION_LIVE_APP_UPDATE"
     const val ACTION_DISMISS_LIVE_APP = "com.sweet.nowbar.ACTION_DISMISS_LIVE_APP"
+    const val ACTION_CLEAR_ALL_LIVE = "com.sweet.nowbar.ACTION_CLEAR_ALL_LIVE"
     const val ACTION_OPEN_LIVE_APP = "com.sweet.nowbar.ACTION_OPEN_LIVE_APP"
     const val ACTION_REPLY_LIVE_APP = "com.sweet.nowbar.ACTION_REPLY_LIVE_APP"
     const val ACTION_ALLOWED_APPS_CHANGED = "com.sweet.nowbar.ACTION_ALLOWED_APPS_CHANGED"
@@ -92,6 +94,7 @@ object NowBarActions {
     const val EXTRA_HAS_REPLY = "has_reply"
     const val EXTRA_OTP_CODE = "otp_code"
     const val EXTRA_CATEGORY_TAG = "category_tag"
+    const val EXTRA_POSTED_AT = "posted_at_ms"
     const val EXTRA_START_TIME = "start_time_ms"
     const val EXTRA_REPLY_TEXT = "reply_text"
     const val EXTRA_ALLOWED_APPS = "allowed_apps_list"

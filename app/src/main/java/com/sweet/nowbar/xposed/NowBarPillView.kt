@@ -275,27 +275,16 @@ class NowBarPillView(context: Context) : FrameLayout(context) {
             if (e1 == null) return false
             val dx = e2.x - e1.x
             val dy = e2.y - e1.y
-            if (isExpanded && abs(dy) > abs(dx) && dy > dp(28) && velocityY > 120) {
+            val horizontal = abs(dx) > abs(dy) && abs(dx) > dp(28) && abs(velocityX) > 120
+            if (horizontal) {
                 onUserInteraction?.invoke()
-                collapse()
+                animateSlideDismiss(dx > 0)
                 return true
             }
-            if (!isExpanded && miniMode && abs(dy) > abs(dx) && dy < -dp(24) && abs(velocityY) > 120) {
+            val vertical = abs(dy) > abs(dx) && abs(dy) > dp(22) && abs(velocityY) > 100
+            if (vertical && cards.size > 1) {
                 onUserInteraction?.invoke()
-                animateTuckDismiss(true)
-                return true
-            }
-            if (!isExpanded && !miniMode && abs(dy) > abs(dx) && dy > dp(34) && velocityY > 150) {
-                onUserInteraction?.invoke()
-                animateTuckDismiss(false)
-                return true
-            }
-            if (cards.size <= 1) return false
-            val horizontal = abs(dx) > abs(dy) && abs(dx) > dp(32) && abs(velocityX) > 120
-            val vertical = abs(dy) > abs(dx) && abs(dy) > dp(24) && abs(velocityY) > 120
-            if (horizontal || vertical) {
-                onUserInteraction?.invoke()
-                val forward = if (abs(dx) > abs(dy)) dx < 0 else dy < 0
+                val forward = dy < 0
                 currentIndex = if (forward) {
                     (currentIndex + 1) % cards.size
                 } else {
@@ -303,6 +292,11 @@ class NowBarPillView(context: Context) : FrameLayout(context) {
                 }
                 scheduleAutoCollapseIfExpanded()
                 animateCardSwitch(forward)
+                return true
+            }
+            if (isExpanded && vertical && dy > dp(24)) {
+                onUserInteraction?.invoke()
+                collapse()
                 return true
             }
             return false
@@ -450,6 +444,11 @@ class NowBarPillView(context: Context) : FrameLayout(context) {
 
     fun hasNonChargingCard(): Boolean = cards.any { it !is NowBarCard.Charging }
 
+    fun hasStatusBarOngoingCard(): Boolean = cards.any {
+        it is NowBarCard.Call || it is NowBarCard.Timer || it is NowBarCard.Media ||
+            (it is NowBarCard.LiveApp && (it.maxProgress > 0 || it.categoryTag == "delivery" || it.categoryTag == "download"))
+    }
+
     fun setPrivacyLocked(locked: Boolean) {
         if (isPrivacyLocked != locked) {
             isPrivacyLocked = locked
@@ -493,20 +492,34 @@ class NowBarPillView(context: Context) : FrameLayout(context) {
         }
     }
 
-    private fun animateTuckDismiss(upIntoCamera: Boolean) {
+    private fun animateSlideDismiss(toRight: Boolean) {
+        container.animate().cancel()
         container.animate()
-            .translationY(dp(if (upIntoCamera) -24 else 24).toFloat())
-            .scaleY(0.45f)
+            .translationX(dp(if (toRight) 120 else -120).toFloat())
             .alpha(0f)
-            .setDuration(180L)
+            .scaleX(0.9f)
+            .scaleY(0.9f)
+            .setDuration(190L)
             .setInterpolator(oneUiInterpolator)
             .withEndAction {
-                container.translationY = 0f
+                container.translationX = 0f
+                container.scaleX = 1f
                 container.scaleY = 1f
                 container.alpha = 1f
                 onDismissRequested?.invoke()
             }
             .start()
+    }
+
+    private var glowColor: Int = 0
+
+    fun triggerEdgeGlow(color: Int) {
+        glowColor = color
+        render()
+        autoCollapseHandler.postDelayed({
+            glowColor = 0
+            render()
+        }, 950L)
     }
 
     private fun setProgressSmooth(target: Int) {
@@ -639,10 +652,10 @@ class NowBarPillView(context: Context) : FrameLayout(context) {
     }
 
     private fun animateCardSwitch(forward: Boolean) {
-        val shift = dp(if (forward) -22 else 22).toFloat()
+        val shift = dp(if (forward) -18 else 18).toFloat()
         container.animate().cancel()
         container.animate()
-            .translationX(shift)
+            .translationY(shift)
             .scaleX(0.90f)
             .scaleY(0.90f)
             .alpha(0.25f)
@@ -650,12 +663,12 @@ class NowBarPillView(context: Context) : FrameLayout(context) {
             .setInterpolator(oneUiInterpolator)
             .withEndAction {
                 render()
-                container.translationX = -shift
+                container.translationY = -shift
                 container.scaleX = 0.92f
                 container.scaleY = 0.92f
                 container.alpha = 0.25f
                 container.animate()
-                    .translationX(0f)
+                    .translationY(0f)
                     .scaleX(1f)
                     .scaleY(1f)
                     .alpha(1f)
@@ -949,9 +962,11 @@ class NowBarPillView(context: Context) : FrameLayout(context) {
                     else -> ""
                 }
                 compactTitle.text = if (isPrivacyLocked) card.appName else "$prefix${card.title.ifBlank { card.appName }}"
+                val relTime = formatRelativeTime(card.postedAtMs)
+                val appWithTime = if (relTime.isNotEmpty()) "${card.appName} • $relTime" else card.appName
                 compactSub.text = when {
                     isPrivacyLocked -> "🔒 افتح القفل لعرض الرسالة"
-                    isExpanded -> card.appName
+                    isExpanded -> appWithTime
                     else -> card.text.ifBlank { card.appName }
                 }
                 compactSub.visibility = if (isSlimMini) View.GONE else View.VISIBLE
@@ -1005,13 +1020,22 @@ class NowBarPillView(context: Context) : FrameLayout(context) {
                     })
                     collapse()
                 })
-                controlsRow.addView(createTextChip("حذف") {
+                val deleteChip = createTextChip("حذف") {
                     closeReplyBox()
                     context.sendBroadcast(Intent(NowBarActions.ACTION_DISMISS_LIVE_APP).apply {
                         putExtra(NowBarActions.EXTRA_NOTIF_KEY, card.notifKey)
                     })
                     removeCard(card.id)
-                })
+                }
+                deleteChip.setOnLongClickListener {
+                    closeReplyBox()
+                    context.sendBroadcast(Intent(NowBarActions.ACTION_CLEAR_ALL_LIVE))
+                    cards.removeAll { it is NowBarCard.LiveApp }
+                    currentIndex = 0
+                    render()
+                    true
+                }
+                controlsRow.addView(deleteChip)
                 if (cards.size > 1) {
                     controlsRow.addView(createTextChip("›") {
                         closeReplyBox()
@@ -1113,7 +1137,19 @@ class NowBarPillView(context: Context) : FrameLayout(context) {
         return GradientDrawable().apply {
             setColor(themedColor)
             cornerRadius = dp(if (expanded) 26 else 32).toFloat()
-            setStroke(dp(1), Color.parseColor("#38FFFFFF"))
+            val strokeColor = if (glowColor != 0) glowColor else Color.parseColor("#38FFFFFF")
+            val strokeWidth = if (glowColor != 0) dp(2) else dp(1)
+            setStroke(strokeWidth, strokeColor)
+        }
+    }
+
+    private fun formatRelativeTime(postedAtMs: Long): String {
+        if (postedAtMs <= 0L) return ""
+        val diffMin = ((System.currentTimeMillis() - postedAtMs) / 60_000L).coerceAtLeast(0L)
+        return when {
+            diffMin < 1L -> "الآن"
+            diffMin < 60L -> "منذ ${diffMin}د"
+            else -> "منذ ${diffMin / 60L}س"
         }
     }
 

@@ -624,6 +624,7 @@ class NowBarModule : IXposedHookLoadPackage {
                             return
                         }
                         temporarilyHidden = false
+                        val categoryTag = intent.getStringExtra(NowBarActions.EXTRA_CATEGORY_TAG) ?: ""
                         view.updateCard(
                             NowBarCard.LiveApp(
                                 notifKey = key,
@@ -636,9 +637,17 @@ class NowBarModule : IXposedHookLoadPackage {
                                 hasReply = intent.getBooleanExtra(NowBarActions.EXTRA_HAS_REPLY, false),
                                 iconBytes = intent.getByteArrayExtra(NowBarActions.EXTRA_ART_BYTES),
                                 otpCode = intent.getStringExtra(NowBarActions.EXTRA_OTP_CODE) ?: "",
-                                categoryTag = intent.getStringExtra(NowBarActions.EXTRA_CATEGORY_TAG) ?: ""
+                                categoryTag = categoryTag,
+                                postedAtMs = intent.getLongExtra(NowBarActions.EXTRA_POSTED_AT, System.currentTimeMillis())
                             )
                         )
+                        val glow = when {
+                            pkg.contains("whatsapp") -> android.graphics.Color.parseColor("#25D366")
+                            pkg.contains("telegram") -> android.graphics.Color.parseColor("#2AABEE")
+                            categoryTag == "delivery" -> android.graphics.Color.parseColor("#30D158")
+                            else -> android.graphics.Color.parseColor("#0A84FF")
+                        }
+                        view.triggerEdgeGlow(glow)
                         triggerSmartPeek()
                     }
 
@@ -794,8 +803,8 @@ class NowBarModule : IXposedHookLoadPackage {
         val allowAodPeek = aodPeek && isAodScreen && !isBouncerShowing && view.getCardCount() > 0 && !temporarilyHidden
 
         val isRealLockScreen = isKeyguardShowing && !isAodOrOff && !isKeyguardOccluded && !isBouncerShowing && statusBarState != 2 && !temporarilyHidden
-        val isUnlockedStatusBar = !isKeyguardShowing && !isAodOrOff && !isShadeExpanded && statusBarPill && view.hasNonChargingCard() && !temporarilyHidden
-        val isSmartUnlocked = !isKeyguardShowing && !isAodOrOff && !isShadeExpanded && showOnHome && !temporarilyHidden &&
+        val isUnlockedStatusBar = !isKeyguardShowing && !isAodOrOff && !isShadeExpanded && statusBarPill && view.hasStatusBarOngoingCard() && !temporarilyHidden
+        val isSmartUnlocked = !isKeyguardShowing && !isAodOrOff && !isShadeExpanded && (showOnHome || statusBarPill) && !temporarilyHidden &&
             (isCardExpanded || SystemClock.elapsedRealtime() < smartPeekUntilMs)
 
         val shouldShow = moduleEnabled && showCustomOverlay && !isLandscape &&

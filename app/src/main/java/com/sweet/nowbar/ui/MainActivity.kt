@@ -262,29 +262,54 @@ class MainActivity : AppCompatActivity() {
             }
         }
 
+        fun makeRow(left: android.view.View, right: android.view.View): LinearLayout {
+            return LinearLayout(this).apply {
+                orientation = LinearLayout.HORIZONTAL
+                setPadding(0, dp(2), 0, dp(4))
+                addView(left, LinearLayout.LayoutParams(0, android.view.ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply {
+                    marginEnd = dp(4)
+                })
+                addView(right, LinearLayout.LayoutParams(0, android.view.ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply {
+                    marginStart = dp(4)
+                })
+            }
+        }
+
+        fun makeSection(label: String): TextView {
+            return TextView(this).apply {
+                text = label
+                textSize = 13f
+                setTextColor(Color.parseColor("#80CBC4"))
+                setPadding(0, dp(12), 0, dp(4))
+            }
+        }
+
         root.addView(title)
         root.addView(subtitle)
+        root.addView(makeSection("إعدادات شاشة القفل والحماية"))
         root.addView(enableSwitch)
         root.addView(homeSwitch)
         root.addView(hideDupSwitch)
         root.addView(hideLockContentSwitch)
-        root.addView(statusBarPillSwitch)
         root.addView(aodPeekSwitch)
+        root.addView(makeSection("شريط الحالة والمظهر"))
+        root.addView(statusBarPillSwitch)
         root.addView(scaleLabel)
         root.addView(scaleBar)
         root.addView(themeBtn)
+        root.addView(makeSection("التطبيقات والاختبار"))
         root.addView(notifStatusView)
-        root.addView(grantNotifBtn)
-        root.addView(appPickerBtn)
-        root.addView(testBtn)
-        root.addView(clearTestBtn)
-        root.addView(diagBtn)
-        root.addView(copyDiagBtn)
-        root.addView(restartSysUiBtn)
-        root.addView(resetBtn)
+        root.addView(makeRow(grantNotifBtn, appPickerBtn))
+        root.addView(makeRow(testBtn, clearTestBtn))
+        root.addView(makeSection("التشخيص والنظام"))
+        root.addView(makeRow(diagBtn, copyDiagBtn))
+        root.addView(makeRow(restartSysUiBtn, resetBtn))
         root.addView(diagStatusView)
 
-        setContentView(ScrollView(this).apply { addView(root) })
+        setContentView(ScrollView(this).apply {
+            fitsSystemWindows = true
+            addView(root)
+        })
     }
 
     override fun onResume() {

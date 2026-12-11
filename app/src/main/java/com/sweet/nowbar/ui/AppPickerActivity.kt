@@ -3,6 +3,7 @@ package com.sweet.nowbar.ui
 import android.content.Context
 import android.content.Intent
 import android.graphics.Color
+import android.graphics.drawable.Drawable
 import android.os.Bundle
 import android.text.Editable
 import android.text.TextWatcher
@@ -11,12 +12,16 @@ import android.view.View
 import android.view.ViewGroup
 import android.widget.BaseAdapter
 import android.widget.EditText
+import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.ListView
 import android.widget.TextView
+import android.widget.Toast
 import androidx.appcompat.app.AppCompatActivity
+import com.google.android.material.button.MaterialButton
 import com.google.android.material.materialswitch.MaterialSwitch
 import com.sweet.nowbar.model.NowBarActions
+import java.util.concurrent.ConcurrentHashMap
 
 class AppPickerActivity : AppCompatActivity() {
 
@@ -29,6 +34,10 @@ class AppPickerActivity : AppCompatActivity() {
     private val prefs by lazy { getSharedPreferences("nowbar_prefs", Context.MODE_PRIVATE) }
     private var allApps: List<AppEntry> = emptyList()
     private var filteredApps: List<AppEntry> = emptyList()
+    private var showSelectedOnly = false
+    private var currentQuery = ""
+    private val iconCache = ConcurrentHashMap<String, Drawable>()
+    private lateinit var headerView: TextView
     private lateinit var adapter: AppAdapter
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -38,15 +47,64 @@ class AppPickerActivity : AppCompatActivity() {
 
         val root = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            setPadding(dp(16), dp(36), dp(16), dp(16))
+            fitsSystemWindows = true
+            setPadding(dp(16), dp(14), dp(16), dp(12))
         }
 
-        val header = TextView(this).apply {
-            text = "تطبيقات Now Bar (أسلوب LiveBridge)"
+        headerView = TextView(this).apply {
+            text = "تطبيقات Now Bar"
             textSize = 20f
             setTextColor(Color.WHITE)
-            setPadding(dp(4), 0, dp(4), dp(12))
+            setPadding(dp(4), 0, dp(4), dp(10))
         }
+
+        val actionsRow = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            setPadding(0, 0, 0, dp(8))
+        }
+
+        val selectedOnlyBtn = MaterialButton(this).apply {
+            text = "المختارة فقط"
+            textSize = 12f
+            setOnClickListener {
+                showSelectedOnly = !showSelectedOnly
+                text = if (showSelectedOnly) "عرض الكل" else "المختارة فقط"
+                filterApps(currentQuery)
+            }
+        }
+
+        val smartSelectBtn = MaterialButton(this).apply {
+            text = "✨ تحديد ذكي"
+            textSize = 12f
+            setOnClickListener {
+                val smartKeywords = listOf(
+                    "whatsapp", "telegram", "messenger", "uber", "indrive",
+                    "careem", "talabat", "mrsool", "idm", "chrome", "discord"
+                )
+                var added = 0
+                for (entry in allApps) {
+                    if (!entry.enabled && smartKeywords.any { entry.packageName.lowercase().contains(it) }) {
+                        entry.enabled = true
+                        added++
+                    }
+                }
+                val updated = allApps.filter { it.enabled }.map { it.packageName }.toSet()
+                prefs.edit().putStringSet("allowed_apps", updated).apply()
+                sendBroadcast(Intent(NowBarActions.ACTION_ALLOWED_APPS_CHANGED).apply {
+                    putStringArrayListExtra(NowBarActions.EXTRA_ALLOWED_APPS, ArrayList(updated))
+                })
+                updateHeaderCount()
+                filterApps(currentQuery)
+                Toast.makeText(this@AppPickerActivity, "تم تفعيل $added تطبيق ذكي", Toast.LENGTH_SHORT).show()
+            }
+        }
+
+        actionsRow.addView(selectedOnlyBtn, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply {
+            marginEnd = dp(6)
+        })
+        actionsRow.addView(smartSelectBtn, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply {
+            marginStart = dp(6)
+        })
 
         val searchBox = EditText(this).apply {
             hint = "ابحث عن أي تطبيق (واتساب، أوبر، كروم...)"
@@ -56,7 +114,8 @@ class AppPickerActivity : AppCompatActivity() {
                 override fun beforeTextChanged(s: CharSequence?, start: Int, count: Int, after: Int) {}
                 override fun onTextChanged(s: CharSequence?, start: Int, before: Int, count: Int) {}
                 override fun afterTextChanged(s: Editable?) {
-                    filterApps(s?.toString().orEmpty())
+                    currentQuery = s?.toString().orEmpty()
+                    filterApps(currentQuery)
                 }
             })
         }
@@ -67,12 +126,18 @@ class AppPickerActivity : AppCompatActivity() {
             this.adapter = this@AppPickerActivity.adapter
         }
 
-        root.addView(header)
+        root.addView(headerView)
+        root.addView(actionsRow)
         root.addView(searchBox)
         root.addView(listView, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f))
         setContentView(root)
 
         loadApps()
+    }
+
+    private fun updateHeaderCount() {
+        val count = allApps.count { it.enabled }
+        headerView.text = "تطبيقات Now Bar ($count مختار)"
     }
 
     private fun loadApps() {
@@ -90,18 +155,20 @@ class AppPickerActivity : AppCompatActivity() {
 
             runOnUiThread {
                 allApps = list
-                filteredApps = list
-                adapter.notifyDataSetChanged()
+                updateHeaderCount()
+                filterApps(currentQuery)
             }
         }.start()
     }
 
     private fun filterApps(query: String) {
         val q = query.trim().lowercase()
-        filteredApps = if (q.isEmpty()) {
-            allApps
-        } else {
-            allApps.filter { it.label.lowercase().contains(q) || it.packageName.lowercase().contains(q) }
+        filteredApps = allApps.filter { entry ->
+            val matchesQuery = q.isEmpty() ||
+                entry.label.lowercase().contains(q) ||
+                entry.packageName.lowercase().contains(q)
+            val matchesSelected = !showSelectedOnly || entry.enabled
+            matchesQuery && matchesSelected
         }
         adapter.notifyDataSetChanged()
     }
@@ -110,6 +177,7 @@ class AppPickerActivity : AppCompatActivity() {
         entry.enabled = enabled
         val updated = allApps.filter { it.enabled }.map { it.packageName }.toSet()
         prefs.edit().putStringSet("allowed_apps", updated).apply()
+        updateHeaderCount()
         sendBroadcast(Intent(NowBarActions.ACTION_ALLOWED_APPS_CHANGED).apply {
             putStringArrayListExtra(NowBarActions.EXTRA_ALLOWED_APPS, ArrayList(updated))
         })
@@ -129,6 +197,13 @@ class AppPickerActivity : AppCompatActivity() {
                 gravity = Gravity.CENTER_VERTICAL
                 setPadding(dp(8), dp(10), dp(8), dp(10))
 
+                addView(ImageView(this@AppPickerActivity).apply {
+                    tag = "icon"
+                    scaleType = ImageView.ScaleType.FIT_CENTER
+                }, LinearLayout.LayoutParams(dp(38), dp(38)).apply {
+                    marginEnd = dp(12)
+                })
+
                 val textCol = LinearLayout(this@AppPickerActivity).apply {
                     orientation = LinearLayout.VERTICAL
                     addView(TextView(this@AppPickerActivity).apply {
@@ -144,6 +219,26 @@ class AppPickerActivity : AppCompatActivity() {
                 }
                 addView(textCol, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
                 addView(MaterialSwitch(this@AppPickerActivity).apply { tag = "sw" })
+            }
+
+            val iconView = row.findViewWithTag<ImageView>("icon")
+            val cached = iconCache[entry.packageName]
+            if (cached != null) {
+                iconView.setImageDrawable(cached)
+            } else {
+                iconView.setImageResource(android.R.drawable.sym_def_app_icon)
+                iconView.setTag(android.R.id.icon, entry.packageName)
+                Thread {
+                    val d = runCatching { packageManager.getApplicationIcon(entry.packageName) }.getOrNull()
+                    if (d != null) {
+                        iconCache[entry.packageName] = d
+                        iconView.post {
+                            if (iconView.getTag(android.R.id.icon) == entry.packageName) {
+                                iconView.setImageDrawable(d)
+                            }
+                        }
+                    }
+                }.start()
             }
 
             row.findViewWithTag<TextView>("title").text = entry.label

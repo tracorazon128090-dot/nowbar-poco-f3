@@ -48,6 +48,13 @@ class NowBarNotificationListener : NotificationListenerService() {
                     runCatching { cancelNotification(key) }
                     activeNotifs.remove(key)
                 }
+                NowBarActions.ACTION_CLEAR_ALL_LIVE -> {
+                    val keys = activeNotifs.keys.filter { !activeCallKeys.contains(it) }
+                    for (key in keys) {
+                        runCatching { cancelNotification(key) }
+                        activeNotifs.remove(key)
+                    }
+                }
                 NowBarActions.ACTION_OPEN_LIVE_APP -> {
                     val key = intent.getStringExtra(NowBarActions.EXTRA_NOTIF_KEY) ?: return
                     val sbn = activeNotifs[key]
@@ -112,6 +119,7 @@ class NowBarNotificationListener : NotificationListenerService() {
             addAction(NowBarActions.ACTION_MEDIA_CONTROL)
             addAction(NowBarActions.ACTION_ALLOWED_APPS_CHANGED)
             addAction(NowBarActions.ACTION_DISMISS_LIVE_APP)
+            addAction(NowBarActions.ACTION_CLEAR_ALL_LIVE)
             addAction(NowBarActions.ACTION_OPEN_LIVE_APP)
             addAction(NowBarActions.ACTION_REPLY_LIVE_APP)
         }
@@ -292,6 +300,7 @@ class NowBarNotificationListener : NotificationListenerService() {
                 putExtra(NowBarActions.EXTRA_HAS_REPLY, hasReply)
                 putExtra(NowBarActions.EXTRA_OTP_CODE, otpCode)
                 putExtra(NowBarActions.EXTRA_CATEGORY_TAG, categoryTag)
+                putExtra(NowBarActions.EXTRA_POSTED_AT, sbn.postTime)
                 iconBytes?.let { putExtra(NowBarActions.EXTRA_ART_BYTES, it) }
             })
         }
