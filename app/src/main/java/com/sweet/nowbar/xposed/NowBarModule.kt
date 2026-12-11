@@ -97,6 +97,7 @@ class NowBarModule : IXposedHookLoadPackage {
 
             val wm = context.getSystemService(Context.WINDOW_SERVICE) as WindowManager
             val view = NowBarPillView(context).apply {
+                setAllowedVisible(showCustomOverlay)
                 onPositionDragged = { dx, dy, finished ->
                     val lp = windowParams
                     if (lp != null) {
@@ -299,7 +300,9 @@ class NowBarModule : IXposedHookLoadPackage {
                     NowBarActions.ACTION_SETTINGS_CHANGED -> {
                         moduleEnabled = intent.getBooleanExtra(NowBarActions.EXTRA_ENABLED, true)
                         showOnHome = intent.getBooleanExtra(NowBarActions.EXTRA_SHOW_ON_HOME, true)
-                        showCustomOverlay = intent.getBooleanExtra(NowBarActions.EXTRA_SHOW_CUSTOM_OVERLAY, showCustomOverlay)
+                        showCustomOverlay = intent.getBooleanExtra(NowBarActions.EXTRA_SHOW_CUSTOM_OVERLAY, false)
+                        AxDynamicBarHooks.moveLockToBottom = !intent.getBooleanExtra(NowBarActions.EXTRA_HOME_TOP, true)
+                        AxDynamicBarHooks.lockYOffset = intent.getIntExtra(NowBarActions.EXTRA_LOCK_Y, 0)
                         lockY = intent.getIntExtra(NowBarActions.EXTRA_LOCK_Y, lockY)
                         homeY = intent.getIntExtra(NowBarActions.EXTRA_HOME_Y, homeY)
                         homeTop = intent.getBooleanExtra(NowBarActions.EXTRA_HOME_TOP, homeTop)
