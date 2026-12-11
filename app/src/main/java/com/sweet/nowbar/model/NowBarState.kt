@@ -53,6 +53,9 @@ object NowBarActions {
     const val ACTION_ALLOWED_APPS_CHANGED = "com.sweet.nowbar.ACTION_ALLOWED_APPS_CHANGED"
     const val ACTION_MEDIA_CONTROL = "com.sweet.nowbar.ACTION_MEDIA_CONTROL"
     const val ACTION_SETTINGS_CHANGED = "com.sweet.nowbar.ACTION_SETTINGS_CHANGED"
+    const val ACTION_PING_DIAGNOSTICS = "com.sweet.nowbar.ACTION_PING_DIAGNOSTICS"
+    const val ACTION_DIAGNOSTICS_REPLY = "com.sweet.nowbar.ACTION_DIAGNOSTICS_REPLY"
+    const val EXTRA_DIAGNOSTICS_TEXT = "diagnostics_text"
 
     const val EXTRA_TITLE = "title"
     const val EXTRA_ARTIST = "artist"

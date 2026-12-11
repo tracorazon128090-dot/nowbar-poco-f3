@@ -1,9 +1,18 @@
 package com.sweet.nowbar.ui
 
+import android.content.BroadcastReceiver
+import android.content.ClipData
+import android.content.ClipboardManager
 import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
+import android.content.IntentFilter
+import android.graphics.Color
+import android.graphics.drawable.GradientDrawable
+import android.os.Build
 import android.os.Bundle
+import android.os.Handler
+import android.os.Looper
 import android.provider.Settings
 import android.widget.LinearLayout
 import android.widget.ScrollView
@@ -19,6 +28,20 @@ class MainActivity : AppCompatActivity() {
 
     private val prefs by lazy { getSharedPreferences("nowbar_prefs", Context.MODE_PRIVATE) }
     private lateinit var notifStatusView: TextView
+    private lateinit var diagStatusView: TextView
+    private var lastDiagnosticsReport: String = ""
+    private var diagReplyReceived = false
+    private val diagHandler = Handler(Looper.getMainLooper())
+
+    private val diagReceiver = object : BroadcastReceiver() {
+        override fun onReceive(context: Context, intent: Intent) {
+            if (intent.action == NowBarActions.ACTION_DIAGNOSTICS_REPLY) {
+                diagReplyReceived = true
+                val sysReport = intent.getStringExtra(NowBarActions.EXTRA_DIAGNOSTICS_TEXT) ?: ""
+                updateDiagnosticsUi(sysReport)
+            }
+        }
+    }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -111,6 +134,30 @@ class MainActivity : AppCompatActivity() {
             }
         }
 
+        diagStatusView = TextView(this).apply {
+            textSize = 12.5f
+            setTextColor(Color.parseColor("#E6FFFFFF"))
+            setPadding(dp(12), dp(12), dp(12), dp(12))
+            background = GradientDrawable().apply {
+                setColor(Color.parseColor("#1E222D"))
+                cornerRadius = dp(12).toFloat()
+            }
+        }
+
+        val diagBtn = MaterialButton(this).apply {
+            text = "🔍 فحص وتشخيص الأعطال"
+            setOnClickListener { runDiagnostics() }
+        }
+
+        val copyDiagBtn = MaterialButton(this).apply {
+            text = "📋 نسخ تقرير التشخيص"
+            setOnClickListener {
+                val cm = getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+                cm.setPrimaryClip(ClipData.newPlainText("NowBar Diagnostics", lastDiagnosticsReport))
+                Toast.makeText(this@MainActivity, "تم نسخ التقرير", Toast.LENGTH_SHORT).show()
+            }
+        }
+
         root.addView(title)
         root.addView(subtitle)
         root.addView(enableSwitch)
@@ -121,12 +168,21 @@ class MainActivity : AppCompatActivity() {
         root.addView(appPickerBtn)
         root.addView(testBtn)
         root.addView(clearTestBtn)
+        root.addView(diagBtn)
+        root.addView(copyDiagBtn)
+        root.addView(diagStatusView)
 
         setContentView(ScrollView(this).apply { addView(root) })
     }
 
     override fun onResume() {
         super.onResume()
+        val filter = IntentFilter(NowBarActions.ACTION_DIAGNOSTICS_REPLY)
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            registerReceiver(diagReceiver, filter, Context.RECEIVER_EXPORTED)
+        } else {
+            registerReceiver(diagReceiver, filter)
+        }
         pushSettings()
         val enabled = isNotificationServiceEnabled()
         notifStatusView.text = if (enabled) {
@@ -134,6 +190,42 @@ class MainActivity : AppCompatActivity() {
         } else {
             "حالة صلاحية الإشعارات: غير مفعّلة ✗"
         }
+        runDiagnostics()
+    }
+
+    override fun onPause() {
+        super.onPause()
+        diagHandler.removeCallbacksAndMessages(null)
+        runCatching { unregisterReceiver(diagReceiver) }
+    }
+
+    fun isModuleActive(): Boolean = false
+
+    private fun runDiagnostics() {
+        diagReplyReceived = false
+        updateDiagnosticsUi("جاري فحص SystemUI...")
+        sendBroadcast(Intent(NowBarActions.ACTION_PING_DIAGNOSTICS))
+        diagHandler.removeCallbacksAndMessages(null)
+        diagHandler.postDelayed({
+            if (!diagReplyReceived) {
+                updateDiagnosticsUi("SystemUI Hook: NO REPLY ✗\n(فعّل الموديول في LSPosed + اختر System UI + أعد تشغيل النظام)")
+            }
+        }, 1200L)
+    }
+
+    private fun updateDiagnosticsUi(systemUiPart: String) {
+        val lspActive = isModuleActive()
+        val notifOk = isNotificationServiceEnabled()
+        val allowedCount = prefs.getStringSet("allowed_apps", emptySet())?.size ?: 0
+        val report = buildString {
+            append("LSPosed Module: ${if (lspActive) "ACTIVE ✓" else "INACTIVE ✗ (افتح LSPosed وفعّل الزرار الرئيسي!)"}\n")
+            append("Notification Listener: ${if (notifOk) "ENABLED ✓" else "DISABLED ✗"}\n")
+            append("Selected Apps: $allowedCount\n")
+            append("---\n")
+            append(systemUiPart)
+        }
+        lastDiagnosticsReport = report
+        diagStatusView.text = report
     }
 
     private fun pushSettings() {

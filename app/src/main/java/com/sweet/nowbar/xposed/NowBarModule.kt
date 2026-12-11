@@ -52,6 +52,8 @@ class NowBarModule : IXposedHookLoadPackage {
     private var homeY = 12
     private var homeTop = true
     private var systemContext: Context? = null
+    private var lastError: String = "none"
+    private var lastShouldShow: Boolean = false
     private val mainHandler = Handler(Looper.getMainLooper())
     private val smartPeekClearRunnable = Runnable { updateVisibility() }
     private val foregroundPollRunnable = object : Runnable {
@@ -69,6 +71,21 @@ class NowBarModule : IXposedHookLoadPackage {
     }
 
     override fun handleLoadPackage(lpparam: XC_LoadPackage.LoadPackageParam) {
+        if (lpparam.packageName == "com.sweet.nowbar") {
+            runCatching {
+                XposedHelpers.findAndHookMethod(
+                    "com.sweet.nowbar.ui.MainActivity",
+                    lpparam.classLoader,
+                    "isModuleActive",
+                    object : XC_MethodHook() {
+                        override fun beforeHookedMethod(param: MethodHookParam) {
+                            param.result = true
+                        }
+                    }
+                )
+            }
+            return
+        }
         if (lpparam.packageName != "com.android.systemui") return
         XposedBridge.log("NowBar: Loaded inside com.android.systemui")
 
@@ -261,6 +278,7 @@ class NowBarModule : IXposedHookLoadPackage {
             updateVisibility()
             XposedBridge.log("NowBar: Overlay attached cleanly (locked=$isKeyguardShowing)")
         } catch (t: Throwable) {
+            lastError = "attach: ${t.message}"
             XposedBridge.log("NowBar: Overlay attach error: ${t.message}")
         }
     }
@@ -277,6 +295,7 @@ class NowBarModule : IXposedHookLoadPackage {
             addAction(NowBarActions.ACTION_LIVE_APP_UPDATE)
             addAction(NowBarActions.ACTION_ALLOWED_APPS_CHANGED)
             addAction(NowBarActions.ACTION_SETTINGS_CHANGED)
+            addAction(NowBarActions.ACTION_PING_DIAGNOSTICS)
         }
 
         val receiver = object : BroadcastReceiver() {
@@ -442,6 +461,25 @@ class NowBarModule : IXposedHookLoadPackage {
                         applyWindowPosition()
                         updateVisibility()
                     }
+
+                    NowBarActions.ACTION_PING_DIAGNOSTICS -> {
+                        val dispState = (ctx.getSystemService(Context.DISPLAY_SERVICE) as? android.hardware.display.DisplayManager)
+                            ?.getDisplay(Display.DEFAULT_DISPLAY)?.state ?: -1
+                        val report = buildString {
+                            append("SystemUI Hook: ACTIVE ✓\n")
+                            append("Overlay Attached: ${pillView != null}\n")
+                            append("Cards Count: ${view.getCardCount()}\n")
+                            append("Should Show: $lastShouldShow\n")
+                            append("Keyguard: $isKeyguardShowing | Occluded: $isKeyguardOccluded\n")
+                            append("Dozing: $isDozing | DozeAmt: $dozeAmount | DispState: $dispState\n")
+                            append("ShadeState: $statusBarState | OnLauncher: $isOnLauncher\n")
+                            append("Allowed Apps: ${AxDynamicBarHooks.allowedApps.size}\n")
+                            append("Last Error: $lastError")
+                        }
+                        ctx.sendBroadcast(Intent(NowBarActions.ACTION_DIAGNOSTICS_REPLY).apply {
+                            putExtra(NowBarActions.EXTRA_DIAGNOSTICS_TEXT, report)
+                        })
+                    }
                 }
             }
         }
@@ -548,6 +586,7 @@ class NowBarModule : IXposedHookLoadPackage {
             (isOnLauncher || SystemClock.elapsedRealtime() < smartPeekUntilMs)
 
         val shouldShow = moduleEnabled && showCustomOverlay && !isLandscape && (isRealLockScreen || isSmartUnlocked)
+        lastShouldShow = shouldShow
 
         mainHandler.removeCallbacks(foregroundPollRunnable)
         if (displayOn && !isKeyguardShowing && showOnHome && moduleEnabled && showCustomOverlay) {

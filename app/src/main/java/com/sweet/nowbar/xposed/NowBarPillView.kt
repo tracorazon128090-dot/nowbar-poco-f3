@@ -377,6 +377,8 @@ class NowBarPillView(context: Context) : FrameLayout(context) {
         render()
     }
 
+    fun getCardCount(): Int = cards.size
+
     fun setPillScale(scale: Float) {
         val s = scale.coerceIn(0.75f, 1.35f)
         scaleX = s
