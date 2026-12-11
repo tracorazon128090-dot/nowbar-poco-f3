@@ -551,14 +551,14 @@ class NowBarPillView(context: Context) : FrameLayout(context) {
                 container.background = createChargingProgressBackground(card.level, radius)
                 val compactMetrics = listOf(card.wattText, card.timeLeftText).filter { it.isNotBlank() }.joinToString(" · ")
                 compactTitle.text = "${card.level}% ${card.statusText}"
-                compactSub.text = compactMetrics.ifBlank { "Battery" }
+                compactSub.text = if (isExpanded) "تفاصيل الشحن" else compactMetrics.ifBlank { "Battery" }
                 compactSub.visibility = View.VISIBLE
 
                 val fullDetails = listOfNotNull(
-                    card.wattText.takeIf { it.isNotBlank() }?.let { "⚡ $it" },
-                    card.voltageText.takeIf { it.isNotBlank() }?.let { "🔌 $it" },
+                    card.wattText.takeIf { it.isNotBlank() },
+                    card.voltageText.takeIf { it.isNotBlank() },
                     card.currentMaText.takeIf { it.isNotBlank() },
-                    card.tempText.takeIf { it.isNotBlank() }?.let { "🌡 $it" },
+                    card.tempText.takeIf { it.isNotBlank() },
                     card.timeLeftText.takeIf { it.isNotBlank() }
                 ).joinToString("  •  ")
                 expandedInfoText.text = fullDetails
