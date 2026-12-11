@@ -171,44 +171,6 @@ class NowBarNotificationListener : NotificationListenerService() {
         sendBroadcast(intent)
     }
 
-    private fun scanCallNotifications() {
-        val list = runCatching { activeNotifications }.getOrNull().orEmpty()
-        val currentCalls = HashSet<String>()
-        for (sbn in list) {
-            val notif = sbn.notification
-            if (notif.category != Notification.CATEGORY_CALL) continue
-            currentCalls.add(sbn.key)
-            activeCallKeys.add(sbn.key)
-            activeNotifs[sbn.key] = sbn
-
-            val extras = notif.extras
-            val caller = extras.getCharSequence(Notification.EXTRA_TITLE)?.toString().orEmpty()
-            val status = extras.getCharSequence(Notification.EXTRA_TEXT)?.toString().orEmpty()
-            val startTime = if (notif.`when` > 0L) notif.`when` else System.currentTimeMillis()
-            val iconBytes = getAppIconBytes(sbn.packageName)
-
-            sendBroadcast(Intent(NowBarActions.ACTION_CALL_UPDATE).apply {
-                putExtra(NowBarActions.EXTRA_ACTIVE, true)
-                putExtra(NowBarActions.EXTRA_NOTIF_KEY, sbn.key)
-                putExtra(NowBarActions.EXTRA_PACKAGE, sbn.packageName)
-                putExtra(NowBarActions.EXTRA_TITLE, caller.ifBlank { "مكالمة جارية" })
-                putExtra(NowBarActions.EXTRA_TEXT, status.ifBlank { "مكالمة نشطة" })
-                putExtra(NowBarActions.EXTRA_START_TIME, startTime)
-                iconBytes?.let { putExtra(NowBarActions.EXTRA_ART_BYTES, it) }
-            })
-        }
-
-        val removedCalls = activeCallKeys.filter { !currentCalls.contains(it) }
-        for (key in removedCalls) {
-            activeCallKeys.remove(key)
-            activeNotifs.remove(key)
-            sendBroadcast(Intent(NowBarActions.ACTION_CALL_UPDATE).apply {
-                putExtra(NowBarActions.EXTRA_ACTIVE, false)
-                putExtra(NowBarActions.EXTRA_NOTIF_KEY, key)
-            })
-        }
-    }
-
     private fun scanTimerNotifications() {
         val timerNotif = runCatching { activeNotifications }.getOrNull()?.firstOrNull { sbn ->
             val pkg = sbn.packageName
