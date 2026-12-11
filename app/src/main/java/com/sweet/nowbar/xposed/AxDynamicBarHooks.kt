@@ -7,6 +7,10 @@ import android.content.IntentFilter
 import android.os.BatteryManager
 import android.os.Bundle
 import android.service.notification.StatusBarNotification
+import android.view.Gravity
+import android.view.View
+import android.view.ViewGroup
+import android.view.WindowManager
 import de.robv.android.xposed.XC_MethodHook
 import de.robv.android.xposed.XposedBridge
 import de.robv.android.xposed.XposedHelpers
@@ -23,11 +27,19 @@ object AxDynamicBarHooks {
     var allowedApps: Set<String> = emptySet()
 
     @Volatile
+    var lockYOffset: Int = 0
+
+    @Volatile
+    var moveLockToBottom: Boolean = false
+
+    @Volatile
     private var appContext: Context? = null
 
     fun install(classLoader: ClassLoader, contextProvider: () -> Context?) {
         hookNotificationIsland(classLoader, contextProvider)
         hookKeyguardBatteryInfo(classLoader, contextProvider)
+        hookSettings(classLoader)
+        hookExpandedPanelWindow(classLoader)
     }
 
     private fun hookNotificationIsland(classLoader: ClassLoader, contextProvider: () -> Context?) {
@@ -154,5 +166,59 @@ object AxDynamicBarHooks {
             }
             parts.joinToString(" · ")
         }.getOrDefault("")
+    }
+
+    private fun hookSettings(classLoader: ClassLoader) {
+        val settingsClass = XposedHelpers.findClassIfExists(
+            "com.android.systemui.axdynamicbar.domain.AxDynamicBarSettings",
+            classLoader
+        ) ?: return
+
+        runCatching {
+            XposedHelpers.findAndHookMethod(
+                settingsClass,
+                "isNotificationEventsActive",
+                object : XC_MethodHook() {
+                    override fun beforeHookedMethod(param: MethodHookParam) {
+                        if (allowedApps.isNotEmpty()) {
+                            param.result = true
+                        }
+                    }
+                }
+            )
+            XposedBridge.log("NowBar: Hooked AxDynamicBarSettings.isNotificationEventsActive")
+        }
+    }
+
+    private fun hookExpandedPanelWindow(classLoader: ClassLoader) {
+        val wmImpl = XposedHelpers.findClassIfExists(
+            "android.view.WindowManagerImpl",
+            classLoader
+        ) ?: return
+
+        val hook = object : XC_MethodHook() {
+            override fun beforeHookedMethod(param: MethodHookParam) {
+                if (!moveLockToBottom && lockYOffset == 0) return
+                val view = param.args[0] as? View ?: return
+                val lp = param.args[1] as? WindowManager.LayoutParams ?: return
+                val stackHasDynamicBar = Thread.currentThread().stackTrace.any {
+                    it.className.contains("axdynamicbar", ignoreCase = true)
+                }
+                if (!stackHasDynamicBar) return
+
+                if (moveLockToBottom) {
+                    lp.gravity = Gravity.BOTTOM or Gravity.CENTER_HORIZONTAL
+                    lp.y = if (lockYOffset > 0) lockYOffset else 160
+                } else if (lockYOffset != 0) {
+                    lp.y += lockYOffset
+                }
+            }
+        }
+
+        runCatching {
+            XposedHelpers.findAndHookMethod(wmImpl, "addView", View::class.java, ViewGroup.LayoutParams::class.java, hook)
+            XposedHelpers.findAndHookMethod(wmImpl, "updateViewLayout", View::class.java, ViewGroup.LayoutParams::class.java, hook)
+            XposedBridge.log("NowBar: Hooked WindowManagerImpl for axdynamicbar positioning")
+        }
     }
 }
