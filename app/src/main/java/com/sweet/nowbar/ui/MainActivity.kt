@@ -8,6 +8,7 @@ import android.provider.Settings
 import android.widget.LinearLayout
 import android.widget.ScrollView
 import android.widget.TextView
+import android.widget.Toast
 import androidx.appcompat.app.AppCompatActivity
 import com.google.android.material.button.MaterialButton
 import com.google.android.material.materialswitch.MaterialSwitch
@@ -90,6 +91,26 @@ class MainActivity : AppCompatActivity() {
             }
         }
 
+        val testBtn = MaterialButton(this).apply {
+            text = "🧪 تشغيل تجربة متعددة (شاشة القفل)"
+            setOnClickListener {
+                sendTestCards(active = true)
+                Toast.makeText(
+                    this@MainActivity,
+                    "تم إرسال 4 بطاقات تجريبية — اقفل الشاشة وجرّب التقليب!",
+                    Toast.LENGTH_LONG
+                ).show()
+            }
+        }
+
+        val clearTestBtn = MaterialButton(this).apply {
+            text = "🧹 مسح بطاقات التجربة"
+            setOnClickListener {
+                sendTestCards(active = false)
+                Toast.makeText(this@MainActivity, "تم مسح بطاقات التجربة", Toast.LENGTH_SHORT).show()
+            }
+        }
+
         root.addView(title)
         root.addView(subtitle)
         root.addView(enableSwitch)
@@ -98,6 +119,8 @@ class MainActivity : AppCompatActivity() {
         root.addView(notifStatusView)
         root.addView(grantNotifBtn)
         root.addView(appPickerBtn)
+        root.addView(testBtn)
+        root.addView(clearTestBtn)
 
         setContentView(ScrollView(this).apply { addView(root) })
     }
@@ -123,6 +146,42 @@ class MainActivity : AppCompatActivity() {
         val allowed = prefs.getStringSet("allowed_apps", emptySet()) ?: emptySet()
         sendBroadcast(Intent(NowBarActions.ACTION_ALLOWED_APPS_CHANGED).apply {
             putStringArrayListExtra(NowBarActions.EXTRA_ALLOWED_APPS, ArrayList(allowed))
+        })
+    }
+
+    private fun sendTestCards(active: Boolean) {
+        val samples = listOf(
+            Triple("test_wa", "com.whatsapp", Triple("WhatsApp", "Ahmed", "ازيك يا بطل، فاضي النهاردة؟")),
+            Triple("test_tg", "org.telegram.messenger", Triple("Telegram", "Tech Channel", "تحديث جديد متاح للتحميل الآن 🚀")),
+            Triple("test_uber", "com.ubercab", Triple("Uber", "الكابتن في الطريق", "يصل خلال 3 دقائق - سيارة بيضاء"))
+        )
+        for ((key, pkg, info) in samples) {
+            sendBroadcast(Intent(NowBarActions.ACTION_LIVE_APP_UPDATE).apply {
+                putExtra(NowBarActions.EXTRA_NOTIF_KEY, key)
+                putExtra(NowBarActions.EXTRA_PACKAGE, pkg)
+                putExtra(NowBarActions.EXTRA_ACTIVE, active)
+                if (active) {
+                    putExtra(NowBarActions.EXTRA_APP_NAME, info.first)
+                    putExtra(NowBarActions.EXTRA_TITLE, info.second)
+                    putExtra(NowBarActions.EXTRA_TEXT, info.third)
+                    putExtra(NowBarActions.EXTRA_HAS_REPLY, key != "test_uber")
+                    if (key == "test_uber") {
+                        putExtra(NowBarActions.EXTRA_PROGRESS, 65)
+                        putExtra(NowBarActions.EXTRA_PROGRESS_MAX, 100)
+                    }
+                }
+            })
+        }
+        sendBroadcast(Intent(NowBarActions.ACTION_MEDIA_UPDATE).apply {
+            putExtra(NowBarActions.EXTRA_ACTIVE, active)
+            if (active) {
+                putExtra(NowBarActions.EXTRA_TITLE, "Starboy")
+                putExtra(NowBarActions.EXTRA_ARTIST, "The Weeknd")
+                putExtra(NowBarActions.EXTRA_IS_PLAYING, true)
+                putExtra(NowBarActions.EXTRA_PACKAGE, "com.spotify.music")
+                putExtra(NowBarActions.EXTRA_DURATION, 230000L)
+                putExtra(NowBarActions.EXTRA_POSITION, 95000L)
+            }
         })
     }
 
