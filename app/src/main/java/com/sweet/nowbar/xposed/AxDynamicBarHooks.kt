@@ -42,7 +42,7 @@ object AxDynamicBarHooks {
                         if (!hideLockDuplicates || allowedApps.isEmpty()) return
                         val entry = param.args[0] ?: return
                         val sbn = runCatching {
-                            XposedHelpers.callMethod(entry, "getSbn") as? StatusBarNotification
+                            XposedHelpers.getObjectField(entry, "mSbn") as? StatusBarNotification
                         }.getOrNull() ?: return
                         if (allowedApps.contains(sbn.packageName)) {
                             param.result = true
