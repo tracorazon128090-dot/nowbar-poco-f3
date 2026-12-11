@@ -599,10 +599,10 @@ class NowBarPillView(context: Context) : FrameLayout(context) {
                 quickPlayBtn.visibility = View.GONE
 
                 compactTitle.text = card.title.ifBlank { card.appName }
-                compactSub.text = card.text.ifBlank { card.appName }
+                compactSub.text = if (isExpanded) card.appName else card.text.ifBlank { card.appName }
                 compactSub.visibility = View.VISIBLE
 
-                expandedInfoText.text = if (card.text.isNotBlank()) "${card.appName}: ${card.text}" else card.appName
+                expandedInfoText.text = card.text.ifBlank { card.appName }
                 expandedInfoText.visibility = View.VISIBLE
 
                 if (card.maxProgress > 0) {
@@ -743,7 +743,7 @@ class NowBarPillView(context: Context) : FrameLayout(context) {
     private fun createMediaGradientBackground(expanded: Boolean, accentColor: Int): GradientDrawable {
         return GradientDrawable(
             GradientDrawable.Orientation.TL_BR,
-            intArrayOf(accentColor, Color.parseColor("#E614161D"))
+            intArrayOf(accentColor, Color.parseColor("#FF14161D"))
         ).apply {
             cornerRadius = dp(if (expanded) 26 else 32).toFloat()
             setStroke(dp(1), Color.parseColor("#44FFFFFF"))
@@ -782,13 +782,13 @@ class NowBarPillView(context: Context) : FrameLayout(context) {
 
         return if (count > 0) {
             Color.argb(
-                235,
-                ((rSum / count) * 0.65f).toInt().coerceIn(15, 255),
-                ((gSum / count) * 0.65f).toInt().coerceIn(15, 255),
-                ((bSum / count) * 0.65f).toInt().coerceIn(15, 255)
+                255,
+                ((rSum / count) * 0.55f).toInt().coerceIn(14, 255),
+                ((gSum / count) * 0.55f).toInt().coerceIn(14, 255),
+                ((bSum / count) * 0.55f).toInt().coerceIn(14, 255)
             )
         } else {
-            Color.parseColor("#E61E2433")
+            Color.parseColor("#FF1E2433")
         }
     }
 
