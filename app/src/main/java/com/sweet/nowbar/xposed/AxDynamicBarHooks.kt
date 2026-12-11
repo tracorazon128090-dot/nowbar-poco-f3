@@ -33,12 +33,16 @@ object AxDynamicBarHooks {
     var moveLockToBottom: Boolean = false
 
     @Volatile
+    var keepLongAlerts: Boolean = true
+
+    @Volatile
     private var appContext: Context? = null
 
     fun install(classLoader: ClassLoader, contextProvider: () -> Context?) {
         hookNotificationIsland(classLoader, contextProvider)
         hookKeyguardBatteryInfo(classLoader, contextProvider)
         hookSettings(classLoader)
+        hookAutoDismiss(classLoader)
         hookExpandedPanelWindow(classLoader)
     }
 
@@ -219,6 +223,36 @@ object AxDynamicBarHooks {
             XposedHelpers.findAndHookMethod(wmImpl, "addView", View::class.java, ViewGroup.LayoutParams::class.java, hook)
             XposedHelpers.findAndHookMethod(wmImpl, "updateViewLayout", View::class.java, ViewGroup.LayoutParams::class.java, hook)
             XposedBridge.log("NowBar: Hooked WindowManagerImpl for axdynamicbar positioning")
+        }
+    }
+
+    private fun hookAutoDismiss(classLoader: ClassLoader) {
+        val interactorClass = XposedHelpers.findClassIfExists(
+            "com.android.systemui.axdynamicbar.domain.AxDynamicBarInteractor",
+            classLoader
+        ) ?: return
+        val eventClass = XposedHelpers.findClassIfExists(
+            "com.android.systemui.axdynamicbar.model.IslandEvent",
+            classLoader
+        ) ?: return
+
+        runCatching {
+            XposedHelpers.findAndHookMethod(
+                interactorClass,
+                "scheduleAutoDismiss",
+                eventClass,
+                java.lang.Long::class.java,
+                object : XC_MethodHook() {
+                    override fun beforeHookedMethod(param: MethodHookParam) {
+                        if (keepLongAlerts) {
+                            param.args[1] = 30_000L
+                        }
+                    }
+                }
+            )
+            XposedBridge.log("NowBar: Hooked AxDynamicBarInteractor.scheduleAutoDismiss")
+        }.onFailure {
+            XposedBridge.log("NowBar: scheduleAutoDismiss hook skipped: ${it.message}")
         }
     }
 }

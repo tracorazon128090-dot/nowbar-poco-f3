@@ -45,9 +45,19 @@ class MainActivity : AppCompatActivity() {
         val bottomSwitch = MaterialSwitch(this).apply {
             text = "تحريك لوحة Dynamic Bar لأسفل الشاشة"
             isChecked = !prefs.getBoolean("home_top", true)
-            setPadding(0, 0, 0, dp(14))
+            setPadding(0, 0, 0, dp(10))
             setOnCheckedChangeListener { _, isChecked ->
                 prefs.edit().putBoolean("home_top", !isChecked).apply()
+                pushSettings()
+            }
+        }
+
+        val longAlertsSwitch = MaterialSwitch(this).apply {
+            text = "إبقاء إشعارات Dynamic Bar ظاهرة 30 ثانية"
+            isChecked = prefs.getBoolean("keep_long_alerts", true)
+            setPadding(0, 0, 0, dp(14))
+            setOnCheckedChangeListener { _, isChecked ->
+                prefs.edit().putBoolean("keep_long_alerts", isChecked).apply()
                 pushSettings()
             }
         }
@@ -96,6 +106,7 @@ class MainActivity : AppCompatActivity() {
         root.addView(title)
         root.addView(subtitle)
         root.addView(bottomSwitch)
+        root.addView(longAlertsSwitch)
         root.addView(lockYLabel)
         root.addView(lockYSeek)
         root.addView(notifStatusView)
@@ -123,6 +134,7 @@ class MainActivity : AppCompatActivity() {
             putExtra(NowBarActions.EXTRA_SHOW_CUSTOM_OVERLAY, false)
             putExtra(NowBarActions.EXTRA_LOCK_Y, prefs.getInt("lock_y", 160))
             putExtra(NowBarActions.EXTRA_HOME_TOP, prefs.getBoolean("home_top", true))
+            putExtra(NowBarActions.EXTRA_KEEP_LONG_ALERTS, prefs.getBoolean("keep_long_alerts", true))
         })
     }
 

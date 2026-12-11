@@ -303,6 +303,7 @@ class NowBarModule : IXposedHookLoadPackage {
                         showCustomOverlay = intent.getBooleanExtra(NowBarActions.EXTRA_SHOW_CUSTOM_OVERLAY, false)
                         AxDynamicBarHooks.moveLockToBottom = !intent.getBooleanExtra(NowBarActions.EXTRA_HOME_TOP, true)
                         AxDynamicBarHooks.lockYOffset = intent.getIntExtra(NowBarActions.EXTRA_LOCK_Y, 0)
+                        AxDynamicBarHooks.keepLongAlerts = intent.getBooleanExtra(NowBarActions.EXTRA_KEEP_LONG_ALERTS, true)
                         lockY = intent.getIntExtra(NowBarActions.EXTRA_LOCK_Y, lockY)
                         homeY = intent.getIntExtra(NowBarActions.EXTRA_HOME_Y, homeY)
                         homeTop = intent.getBooleanExtra(NowBarActions.EXTRA_HOME_TOP, homeTop)
