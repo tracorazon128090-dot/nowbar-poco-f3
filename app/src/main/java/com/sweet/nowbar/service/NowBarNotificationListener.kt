@@ -128,7 +128,7 @@ class NowBarNotificationListener : NotificationListenerService() {
                     }
                 }.getOrNull()
 
-                artBytes?.let { intent.putExtra(NowBarActions.EXTRA_ART_BYTES, it) }
+                artBytes?.let { putExtra(NowBarActions.EXTRA_ART_BYTES, it) }
             }
         }
         sendBroadcast(intent)
