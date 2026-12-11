@@ -2,14 +2,15 @@ package com.sweet.nowbar.xposed
 
 import android.app.ActivityManager
 import android.app.KeyguardManager
+import android.bluetooth.BluetoothDevice
 import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
-import android.content.pm.PackageManager
 import android.content.res.Configuration
 import android.graphics.PixelFormat
 import android.hardware.display.DisplayManager
+import android.media.AudioManager
 import android.os.BatteryManager
 import android.os.Build
 import android.os.Handler
@@ -50,6 +51,18 @@ class NowBarModule : IXposedHookLoadPackage {
     private var hideLockContent = true
     private var statusBarPill = true
     private var aodPeek = false
+    private var homeOffsetX = 0
+    private var homeOffsetY = 0
+    private var edgeRounding = 100
+    private var maxWidthPct = 100
+    private var maxTextLines = 3
+    private var showAsNotch = false
+    private var quickAnim = false
+    private var autoColor = true
+    private var autoExpand = false
+    private var hideInFg = false
+    private var systemEvents = true
+    private var lastRingerMode = -1
     private var lastUserActivityMs = 0L
     private var wasChargingPlugged = false
     private var moduleEnabled = true
@@ -315,6 +328,17 @@ class NowBarModule : IXposedHookLoadPackage {
             hideLockContent = prefs.getBoolean("hide_lock_content", true)
             statusBarPill = prefs.getBoolean("status_bar_pill", true)
             aodPeek = prefs.getBoolean("aod_peek", false)
+            homeOffsetX = prefs.getInt("home_offset_x", 0)
+            homeOffsetY = prefs.getInt("home_offset_y", 0)
+            edgeRounding = prefs.getInt("edge_rounding", 100)
+            maxWidthPct = prefs.getInt("max_width_pct", 100)
+            maxTextLines = prefs.getInt("max_text_lines", 3)
+            showAsNotch = prefs.getBoolean("show_as_notch", false)
+            quickAnim = prefs.getBoolean("quick_anim", false)
+            autoColor = prefs.getBoolean("auto_color", true)
+            autoExpand = prefs.getBoolean("auto_expand", false)
+            hideInFg = prefs.getBoolean("hide_in_fg", false)
+            systemEvents = prefs.getBoolean("system_events", true)
             lockX = prefs.getInt("lock_x", 0)
             lockY = prefs.getInt("lock_y", 180)
             homeX = prefs.getInt("home_x", 0)
@@ -455,6 +479,7 @@ class NowBarModule : IXposedHookLoadPackage {
             windowManager = wm
             windowParams = lp
             pillView = view
+            view.setAppearancePrefs(edgeRounding, maxWidthPct, maxTextLines, showAsNotch, quickAnim, autoColor)
             val km = context.getSystemService(Context.KEYGUARD_SERVICE) as? KeyguardManager
             isKeyguardShowing = km?.isKeyguardLocked ?: false
             applyWindowPosition()
@@ -475,6 +500,9 @@ class NowBarModule : IXposedHookLoadPackage {
             addAction(Intent.ACTION_SCREEN_OFF)
             addAction(Intent.ACTION_USER_PRESENT)
             addAction(Intent.ACTION_CONFIGURATION_CHANGED)
+            addAction(AudioManager.RINGER_MODE_CHANGED_ACTION)
+            addAction(Intent.ACTION_HEADSET_PLUG)
+            addAction(BluetoothDevice.ACTION_ACL_CONNECTED)
             addAction(NowBarActions.ACTION_MEDIA_UPDATE)
             addAction(NowBarActions.ACTION_TIMER_UPDATE)
             addAction(NowBarActions.ACTION_CALL_UPDATE)
@@ -504,6 +532,44 @@ class NowBarModule : IXposedHookLoadPackage {
 
                     Intent.ACTION_CONFIGURATION_CHANGED -> {
                         updateVisibility()
+                    }
+
+                    AudioManager.RINGER_MODE_CHANGED_ACTION -> {
+                        if (!systemEvents) return
+                        val mode = intent.getIntExtra(AudioManager.EXTRA_RINGER_MODE, -1)
+                        if (lastRingerMode == -1) {
+                            lastRingerMode = mode
+                            return
+                        }
+                        if (mode == lastRingerMode) return
+                        lastRingerMode = mode
+                        val label = when (mode) {
+                            AudioManager.RINGER_MODE_SILENT -> "🔕 وضع الصامت"
+                            AudioManager.RINGER_MODE_VIBRATE -> "📳 وضع الاهتزاز"
+                            else -> "🔊 وضع الرنين"
+                        }
+                        showTransientSystemEvent("ringer", label, "تم تغيير وضع الصوت", "ringer")
+                    }
+
+                    Intent.ACTION_HEADSET_PLUG -> {
+                        if (!systemEvents) return
+                        if (intent.getIntExtra("state", 0) == 1) {
+                            showTransientSystemEvent("headset", "🎧 سماعة متصلة", "جاهزة للصوت", "bt")
+                        }
+                    }
+
+                    BluetoothDevice.ACTION_ACL_CONNECTED -> {
+                        if (!systemEvents) return
+                        val dev = runCatching {
+                            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                                intent.getParcelableExtra(BluetoothDevice.EXTRA_DEVICE, BluetoothDevice::class.java)
+                            } else {
+                                @Suppress("DEPRECATION")
+                                intent.getParcelableExtra(BluetoothDevice.EXTRA_DEVICE)
+                            }
+                        }.getOrNull()
+                        val name = runCatching { dev?.name }.getOrNull().orEmpty().ifBlank { "Bluetooth" }
+                        showTransientSystemEvent("bt", "🎧 $name", "تم الاتصال", "bt")
                     }
 
                     Intent.ACTION_BATTERY_CHANGED -> {
@@ -656,6 +722,9 @@ class NowBarModule : IXposedHookLoadPackage {
                             else -> android.graphics.Color.parseColor("#0A84FF")
                         }
                         view.triggerEdgeGlow(glow)
+                        if (autoExpand && !(isKeyguardShowing && hideLockContent && (ctx.getSystemService(Context.KEYGUARD_SERVICE) as? KeyguardManager)?.isDeviceLocked == true)) {
+                            view.expandIfCollapsed()
+                        }
                         triggerSmartPeek()
                     }
 
@@ -677,6 +746,17 @@ class NowBarModule : IXposedHookLoadPackage {
                         hideLockContent = intent.getBooleanExtra(NowBarActions.EXTRA_HIDE_LOCK_CONTENT, true)
                         statusBarPill = intent.getBooleanExtra(NowBarActions.EXTRA_STATUS_BAR_PILL, true)
                         aodPeek = intent.getBooleanExtra(NowBarActions.EXTRA_AOD_PEEK, false)
+                        homeOffsetX = intent.getIntExtra(NowBarActions.EXTRA_HOME_OFFSET_X, homeOffsetX)
+                        homeOffsetY = intent.getIntExtra(NowBarActions.EXTRA_HOME_OFFSET_Y, homeOffsetY)
+                        edgeRounding = intent.getIntExtra(NowBarActions.EXTRA_EDGE_ROUNDING, edgeRounding)
+                        maxWidthPct = intent.getIntExtra(NowBarActions.EXTRA_MAX_WIDTH_PCT, maxWidthPct)
+                        maxTextLines = intent.getIntExtra(NowBarActions.EXTRA_MAX_TEXT_LINES, maxTextLines)
+                        showAsNotch = intent.getBooleanExtra(NowBarActions.EXTRA_SHOW_AS_NOTCH, showAsNotch)
+                        quickAnim = intent.getBooleanExtra(NowBarActions.EXTRA_QUICK_ANIM, quickAnim)
+                        autoColor = intent.getBooleanExtra(NowBarActions.EXTRA_AUTO_COLOR, autoColor)
+                        autoExpand = intent.getBooleanExtra(NowBarActions.EXTRA_AUTO_EXPAND, autoExpand)
+                        hideInFg = intent.getBooleanExtra(NowBarActions.EXTRA_HIDE_IN_FG, hideInFg)
+                        systemEvents = intent.getBooleanExtra(NowBarActions.EXTRA_SYSTEM_EVENTS, systemEvents)
                         temporarilyHidden = false
                         lockY = intent.getIntExtra(NowBarActions.EXTRA_LOCK_Y, lockY)
                         homeY = intent.getIntExtra(NowBarActions.EXTRA_HOME_Y, homeY)
@@ -687,11 +767,23 @@ class NowBarModule : IXposedHookLoadPackage {
                             .putBoolean("hide_lock_content", hideLockContent)
                             .putBoolean("status_bar_pill", statusBarPill)
                             .putBoolean("aod_peek", aodPeek)
+                            .putInt("home_offset_x", homeOffsetX)
+                            .putInt("home_offset_y", homeOffsetY)
+                            .putInt("edge_rounding", edgeRounding)
+                            .putInt("max_width_pct", maxWidthPct)
+                            .putInt("max_text_lines", maxTextLines)
+                            .putBoolean("show_as_notch", showAsNotch)
+                            .putBoolean("quick_anim", quickAnim)
+                            .putBoolean("auto_color", autoColor)
+                            .putBoolean("auto_expand", autoExpand)
+                            .putBoolean("hide_in_fg", hideInFg)
+                            .putBoolean("system_events", systemEvents)
                             .apply()
                         val scale = intent.getFloatExtra(NowBarActions.EXTRA_PILL_SCALE, 1.0f)
                         view.setPillScale(scale)
                         val theme = intent.getIntExtra(NowBarActions.EXTRA_PILL_THEME, 0)
                         view.setPillTheme(theme)
+                        view.setAppearancePrefs(edgeRounding, maxWidthPct, maxTextLines, showAsNotch, quickAnim, autoColor)
                         applyWindowPosition()
                         updateVisibility()
                     }
@@ -744,8 +836,9 @@ class NowBarModule : IXposedHookLoadPackage {
                     lp.flags or WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS
                 }
                 lp.gravity = Gravity.TOP or Gravity.CENTER_HORIZONTAL
-                lp.x = 0
-                lp.y = if (isCardExpanded) (32 * density).toInt() else (6 * density).toInt()
+                lp.x = (homeOffsetX * density).toInt()
+                val baseTop = if (showAsNotch) 0 else 6
+                lp.y = if (isCardExpanded) (32 * density).toInt() else ((baseTop + homeOffsetY) * density).toInt()
             } else {
                 lp.flags = lp.flags and WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS.inv()
                 lp.gravity = if (homeTop) {
@@ -783,6 +876,28 @@ class NowBarModule : IXposedHookLoadPackage {
             state != Display.STATE_DOZE_SUSPEND
     }
 
+    private fun showTransientSystemEvent(id: String, title: String, subtitle: String, iconType: String) {
+        val view = pillView ?: return
+        temporarilyHidden = false
+        view.updateCard(NowBarCard.SystemEvent(id, title, subtitle, iconType))
+        smartPeekUntilMs = SystemClock.elapsedRealtime() + 4000L
+        mainHandler.removeCallbacks(smartPeekClearRunnable)
+        mainHandler.postDelayed({
+            view.removeCard("sys_$id")
+            updateVisibility()
+        }, 4100L)
+        updateVisibility()
+    }
+
+    @Suppress("DEPRECATION")
+    private fun isTopAppMatchingCard(ctx: Context, view: NowBarPillView): Boolean {
+        if (!hideInFg) return false
+        val cardPkg = view.getTopCardPackage() ?: return false
+        val am = ctx.getSystemService(Context.ACTIVITY_SERVICE) as? ActivityManager ?: return false
+        val topPkg = runCatching { am.getRunningTasks(1)?.firstOrNull()?.topActivity?.packageName }.getOrNull()
+        return topPkg == cardPkg
+    }
+
     private fun triggerSmartPeek() {
         if (!isKeyguardShowing && showOnHome) {
             smartPeekUntilMs = SystemClock.elapsedRealtime() + 4500L
@@ -810,9 +925,10 @@ class NowBarModule : IXposedHookLoadPackage {
         val isAodOrOff = !displayOn || isAodScreen
         val allowAodPeek = aodPeek && isAodScreen && !isBouncerShowing && view.getCardCount() > 0 && !temporarilyHidden
 
+        val hiddenForFg = !isKeyguardShowing && isTopAppMatchingCard(ctx, view)
         val isRealLockScreen = isKeyguardShowing && !isAodOrOff && !isKeyguardOccluded && !isBouncerShowing && statusBarState != 2 && !temporarilyHidden
-        val isUnlockedStatusBar = !isKeyguardShowing && !isAodOrOff && !isShadeExpanded && statusBarPill && view.hasStatusBarOngoingCard() && !temporarilyHidden
-        val isSmartUnlocked = !isKeyguardShowing && !isAodOrOff && !isShadeExpanded && (showOnHome || statusBarPill) && !temporarilyHidden &&
+        val isUnlockedStatusBar = !isKeyguardShowing && !isAodOrOff && !isShadeExpanded && !hiddenForFg && statusBarPill && view.hasStatusBarOngoingCard() && !temporarilyHidden
+        val isSmartUnlocked = !isKeyguardShowing && !isAodOrOff && !isShadeExpanded && !hiddenForFg && (showOnHome || statusBarPill) && !temporarilyHidden &&
             (isCardExpanded || SystemClock.elapsedRealtime() < smartPeekUntilMs)
 
         val shouldShow = moduleEnabled && showCustomOverlay && !isLandscape &&

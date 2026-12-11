@@ -58,6 +58,11 @@ class NowBarPillView(context: Context) : FrameLayout(context) {
     private var miniMode = false
     private var isAodMode = false
     private var pillTheme = 0
+    private var edgeRoundingPct = 100
+    private var maxWidthPct = 100
+    private var showAsNotch = false
+    private var quickAnim = false
+    private var autoColor = true
     private var wasChargingActive = false
     private var isDraggingPosition = false
     private var lastRawX = 0f
@@ -404,9 +409,10 @@ class NowBarPillView(context: Context) : FrameLayout(context) {
     private fun cardPriority(card: NowBarCard): Int = when (card) {
         is NowBarCard.Call -> 0
         is NowBarCard.LiveApp -> 1
-        is NowBarCard.Timer -> 2
-        is NowBarCard.Media -> 3
-        is NowBarCard.Charging -> 4
+        is NowBarCard.SystemEvent -> 2
+        is NowBarCard.Timer -> 3
+        is NowBarCard.Media -> 4
+        is NowBarCard.Charging -> 5
     }
 
     fun updateCard(card: NowBarCard) {
@@ -541,21 +547,55 @@ class NowBarPillView(context: Context) : FrameLayout(context) {
         scaleY = s
     }
 
+    fun setAppearancePrefs(
+        edgePct: Int,
+        widthPct: Int,
+        textLines: Int,
+        notch: Boolean,
+        quick: Boolean,
+        autoCol: Boolean
+    ) {
+        edgeRoundingPct = edgePct.coerceIn(20, 100)
+        maxWidthPct = widthPct.coerceIn(70, 100)
+        expandedInfoText.maxLines = textLines.coerceIn(2, 8)
+        showAsNotch = notch
+        quickAnim = quick
+        autoColor = autoCol
+        render()
+    }
+
+    fun expandIfCollapsed() {
+        if (!isExpanded && cards.isNotEmpty()) {
+            toggleExpanded()
+        }
+    }
+
+    fun getTopCardPackage(): String? = when (val c = cards.getOrNull(currentIndex)) {
+        is NowBarCard.LiveApp -> c.packageName
+        is NowBarCard.Media -> c.packageName
+        is NowBarCard.Call -> c.packageName
+        is NowBarCard.Timer -> c.packageName
+        else -> null
+    }
+
     private val oneUiInterpolator = PathInterpolator(0.22f, 1.0f, 0.36f, 1.0f)
 
     private fun buildMorphTransition(expanding: Boolean): TransitionSet {
+        val durBounds = if (quickAnim) (if (expanding) 170L else 130L) else (if (expanding) 320L else 240L)
+        val durFadeOut = if (quickAnim) 60L else 110L
+        val durFadeIn = if (quickAnim) 100L else 190L
         return TransitionSet().apply {
             ordering = TransitionSet.ORDERING_TOGETHER
             addTransition(ChangeBounds().apply {
-                duration = if (expanding) 320L else 240L
+                duration = durBounds
                 interpolator = oneUiInterpolator
             })
             addTransition(Fade(Fade.OUT).apply {
-                duration = 110L
+                duration = durFadeOut
             })
             addTransition(Fade(Fade.IN).apply {
-                startDelay = if (expanding) 60L else 20L
-                duration = 190L
+                startDelay = if (expanding) (if (quickAnim) 25L else 60L) else 15L
+                duration = durFadeIn
             })
         }
     }
@@ -738,7 +778,8 @@ class NowBarPillView(context: Context) : FrameLayout(context) {
         }
 
         val isSlimMini = miniMode && !isExpanded
-        container.minimumWidth = dp(if (isExpanded) 292 else if (isSlimMini) 136 else 232)
+        val expandedWidthDp = (292 * maxWidthPct / 100f).toInt().coerceIn(210, 320)
+        container.minimumWidth = dp(if (isExpanded) expandedWidthDp else if (isSlimMini) 136 else 232)
         if (isSlimMini) {
             container.setPadding(dp(10), dp(4), dp(10), dp(4))
             compactTitle.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f)
@@ -754,6 +795,23 @@ class NowBarPillView(context: Context) : FrameLayout(context) {
 
         autoCollapseHandler.removeCallbacks(callTickRunnable)
         when (card) {
+            is NowBarCard.SystemEvent -> {
+                artView.visibility = View.GONE
+                iconBadge.visibility = View.VISIBLE
+                val badgeTint = if (card.iconType == "bt") Color.parseColor("#0A84FF") else Color.parseColor("#FFD60A")
+                iconBadge.setImageDrawable(NowBarIcons.bolt(badgeTint))
+                waveformView.setPlaying(false)
+                waveformView.visibility = View.GONE
+                quickPlayBtn.visibility = View.GONE
+                mediaProgressRow.visibility = View.GONE
+                container.background = createPillBackground(isExpanded, Color.parseColor("#FF14161D"))
+                compactTitle.text = card.title
+                compactSub.text = card.subtitle
+                compactSub.visibility = if (isSlimMini || card.subtitle.isBlank()) View.GONE else View.VISIBLE
+                expandedInfoText.visibility = View.GONE
+                controlsRow.removeAllViews()
+            }
+
             is NowBarCard.Call -> {
                 val bmp = card.iconBytes?.let {
                     runCatching { BitmapFactory.decodeByteArray(it, 0, it.size) }.getOrNull()
@@ -934,17 +992,21 @@ class NowBarPillView(context: Context) : FrameLayout(context) {
                     runCatching { BitmapFactory.decodeByteArray(it, 0, it.size) }.getOrNull()
                 }
                 if (bmp != null) {
-                    val iconSize = dp(if (isExpanded) 42 else 30)
+                    val iconSize = dp(if (isExpanded) 42 else if (isSlimMini) 20 else 30)
                     artView.layoutParams = (artView.layoutParams as LinearLayout.LayoutParams).apply {
                         width = iconSize
                         height = iconSize
-                        marginEnd = dp(10)
+                        marginEnd = dp(if (isSlimMini) 6 else 10)
                     }
                     artView.setImageBitmap(bmp)
                     artView.visibility = View.VISIBLE
                     iconBadge.visibility = View.GONE
-                    val accent = extractDarkAccentColor(bmp)
-                    container.background = createMediaGradientBackground(isExpanded, accent)
+                    if (autoColor) {
+                        val accent = extractDarkAccentColor(bmp)
+                        container.background = createMediaGradientBackground(isExpanded, accent)
+                    } else {
+                        container.background = createPillBackground(isExpanded, Color.parseColor("#FF14161D"))
+                    }
                 } else {
                     artView.visibility = View.GONE
                     iconBadge.visibility = View.VISIBLE
@@ -1134,9 +1196,14 @@ class NowBarPillView(context: Context) : FrameLayout(context) {
             2 -> if (color == Color.parseColor("#FF14161D")) Color.parseColor("#FF162136") else color
             else -> color
         }
+        val baseRadius = dp(if (expanded) 26 else 32).toFloat() * (edgeRoundingPct / 100f)
         return GradientDrawable().apply {
             setColor(themedColor)
-            cornerRadius = dp(if (expanded) 26 else 32).toFloat()
+            if (showAsNotch && miniMode && !expanded) {
+                cornerRadii = floatArrayOf(0f, 0f, 0f, 0f, baseRadius, baseRadius, baseRadius, baseRadius)
+            } else {
+                cornerRadius = baseRadius
+            }
             val strokeColor = if (glowColor != 0) glowColor else Color.parseColor("#38FFFFFF")
             val strokeWidth = if (glowColor != 0) dp(2) else dp(1)
             setStroke(strokeWidth, strokeColor)

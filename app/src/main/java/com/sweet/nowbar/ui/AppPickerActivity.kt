@@ -101,11 +101,38 @@ class AppPickerActivity : AppCompatActivity() {
             }
         }
 
+        val allNoneBtn = MaterialButton(this).apply {
+            text = "الكل / إلغاء"
+            textSize = 12f
+            setOnClickListener {
+                val anyDisabled = allApps.any { !it.enabled }
+                for (entry in allApps) {
+                    entry.enabled = anyDisabled
+                }
+                val updated = allApps.filter { it.enabled }.map { it.packageName }.toSet()
+                prefs.edit().putStringSet("allowed_apps", updated).apply()
+                sendBroadcast(Intent(NowBarActions.ACTION_ALLOWED_APPS_CHANGED).apply {
+                    putStringArrayListExtra(NowBarActions.EXTRA_ALLOWED_APPS, ArrayList(updated))
+                })
+                updateHeaderCount()
+                filterApps(currentQuery)
+                Toast.makeText(
+                    this@AppPickerActivity,
+                    if (anyDisabled) "تم تحديد الكل" else "تم إلغاء تحديد الكل",
+                    Toast.LENGTH_SHORT
+                ).show()
+            }
+        }
+
         actionsRow.addView(selectedOnlyBtn, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply {
-            marginEnd = dp(6)
+            marginEnd = dp(4)
         })
         actionsRow.addView(smartSelectBtn, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply {
-            marginStart = dp(6)
+            marginStart = dp(4)
+            marginEnd = dp(4)
+        })
+        actionsRow.addView(allNoneBtn, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply {
+            marginStart = dp(4)
         })
 
         val searchBox = EditText(this).apply {

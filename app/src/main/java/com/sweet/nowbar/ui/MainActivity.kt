@@ -284,27 +284,136 @@ class MainActivity : AppCompatActivity() {
             }
         }
 
+        fun makeSwitch(label: String, key: String, defaultVal: Boolean): MaterialSwitch {
+            return MaterialSwitch(this).apply {
+                text = label
+                isChecked = prefs.getBoolean(key, defaultVal)
+                setPadding(0, 0, 0, dp(8))
+                setOnCheckedChangeListener { _, isChecked ->
+                    prefs.edit().putBoolean(key, isChecked).apply()
+                    pushSettings()
+                }
+            }
+        }
+
+        fun makeIntSlider(
+            container: LinearLayout,
+            titlePrefix: String,
+            key: String,
+            minVal: Int,
+            maxVal: Int,
+            defaultVal: Int,
+            suffix: String
+        ) {
+            val cur = prefs.getInt(key, defaultVal).coerceIn(minVal, maxVal)
+            val lbl = TextView(this).apply {
+                text = "$titlePrefix: $cur$suffix"
+                textSize = 13.5f
+                setPadding(0, dp(6), 0, dp(2))
+            }
+            val bar = SeekBar(this).apply {
+                max = maxVal - minVal
+                progress = cur - minVal
+                setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
+                    override fun onProgressChanged(seekBar: SeekBar?, p: Int, fromUser: Boolean) {
+                        val v = minVal + p
+                        lbl.text = "$titlePrefix: $v$suffix"
+                        if (fromUser) {
+                            prefs.edit().putInt(key, v).apply()
+                            pushSettings()
+                        }
+                    }
+                    override fun onStartTrackingTouch(seekBar: SeekBar?) {}
+                    override fun onStopTrackingTouch(seekBar: SeekBar?) {}
+                })
+            }
+            container.addView(lbl)
+            container.addView(bar)
+        }
+
+        val tabGeneral = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        val tabPosition = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; visibility = android.view.View.GONE }
+        val tabAppearance = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; visibility = android.view.View.GONE }
+        val tabDiag = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; visibility = android.view.View.GONE }
+
+        val tabs = listOf(tabGeneral, tabPosition, tabAppearance, tabDiag)
+        val tabNames = listOf("عام", "الموضع", "المظهر", "التشخيص")
+        val tabBar = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            setPadding(0, 0, 0, dp(10))
+        }
+        val tabButtons = mutableListOf<MaterialButton>()
+        for (i in tabNames.indices) {
+            val btn = MaterialButton(this).apply {
+                text = tabNames[i]
+                textSize = 12f
+                setPadding(dp(4), dp(6), dp(4), dp(6))
+                setOnClickListener {
+                    tabs.forEachIndexed { idx, v -> v.visibility = if (idx == i) android.view.View.VISIBLE else android.view.View.GONE }
+                    tabButtons.forEachIndexed { idx, b -> b.alpha = if (idx == i) 1f else 0.55f }
+                }
+            }
+            btn.alpha = if (i == 0) 1f else 0.55f
+            tabButtons.add(btn)
+            tabBar.addView(btn, LinearLayout.LayoutParams(0, android.view.ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply {
+                marginStart = dp(2)
+                marginEnd = dp(2)
+            })
+        }
+
+        val showAsNotchSwitch = makeSwitch("Show as Notch (ملتصق بالحافة العلوية)", "show_as_notch", false)
+        val autoColorSwitch = makeSwitch("تلوين تلقائي من أيقونة التطبيق (Auto Color)", "auto_color", true)
+        val quickAnimSwitch = makeSwitch("أنيميشن سريع (Quick Animations)", "quick_anim", false)
+        val autoExpandSwitch = makeSwitch("توسيع تلقائي للإشعار الجديد (Auto Expand)", "auto_expand", false)
+        val hideInFgSwitch = makeSwitch("إخفاء داخل التطبيق نفسه (Hide in Foreground)", "hide_in_fg", false)
+        val ignoreDndSwitch = makeSwitch("تجاهل في وضع عدم الإزعاج (DND)", "ignore_dnd", false)
+        val ignoreNonRemSwitch = makeSwitch("تجاهل الإشعارات الثابتة (عدا المكالمات/الموسيقى)", "ignore_non_removable", false)
+        val systemEventsSwitch = makeSwitch("أحداث النظام (البلوتوث / السماعة / الصامت)", "system_events", true)
+
+        tabGeneral.addView(makeSection("شاشة القفل والتطبيقات"))
+        tabGeneral.addView(enableSwitch)
+        tabGeneral.addView(homeSwitch)
+        tabGeneral.addView(hideDupSwitch)
+        tabGeneral.addView(hideLockContentSwitch)
+        tabGeneral.addView(aodPeekSwitch)
+        tabGeneral.addView(notifStatusView)
+        tabGeneral.addView(makeRow(grantNotifBtn, appPickerBtn))
+        tabGeneral.addView(makeRow(testBtn, clearTestBtn))
+
+        tabPosition.addView(makeSection("كبسولة شريط الحالة والأبعاد"))
+        tabPosition.addView(statusBarPillSwitch)
+        tabPosition.addView(showAsNotchSwitch)
+        makeIntSlider(tabPosition, "الموضع الأفقي (X)", "home_offset_x", -60, 60, 0, "dp")
+        makeIntSlider(tabPosition, "الموضع الرأسي (Y)", "home_offset_y", -15, 40, 0, "dp")
+        makeIntSlider(tabPosition, "تدوير الحواف (Edge Rounding)", "edge_rounding", 20, 100, 100, "%")
+        makeIntSlider(tabPosition, "عرض الكارت الموسّع", "max_width_pct", 70, 100, 100, "%")
+        tabPosition.addView(scaleLabel)
+        tabPosition.addView(scaleBar)
+
+        tabAppearance.addView(makeSection("المظهر والأنيميشن"))
+        tabAppearance.addView(themeBtn)
+        tabAppearance.addView(autoColorSwitch)
+        tabAppearance.addView(quickAnimSwitch)
+        makeIntSlider(tabAppearance, "أقصى عدد سطور للنص", "max_text_lines", 2, 8, 3, " سطور")
+        tabAppearance.addView(makeSection("الذكاء وقواعد التجاهل"))
+        tabAppearance.addView(autoExpandSwitch)
+        tabAppearance.addView(hideInFgSwitch)
+        tabAppearance.addView(ignoreDndSwitch)
+        tabAppearance.addView(ignoreNonRemSwitch)
+        tabAppearance.addView(systemEventsSwitch)
+
+        tabDiag.addView(makeSection("التشخيص والتحكم بالنظام"))
+        tabDiag.addView(makeRow(diagBtn, copyDiagBtn))
+        tabDiag.addView(makeRow(restartSysUiBtn, resetBtn))
+        tabDiag.addView(diagStatusView)
+
         root.addView(title)
         root.addView(subtitle)
-        root.addView(makeSection("إعدادات شاشة القفل والحماية"))
-        root.addView(enableSwitch)
-        root.addView(homeSwitch)
-        root.addView(hideDupSwitch)
-        root.addView(hideLockContentSwitch)
-        root.addView(aodPeekSwitch)
-        root.addView(makeSection("شريط الحالة والمظهر"))
-        root.addView(statusBarPillSwitch)
-        root.addView(scaleLabel)
-        root.addView(scaleBar)
-        root.addView(themeBtn)
-        root.addView(makeSection("التطبيقات والاختبار"))
-        root.addView(notifStatusView)
-        root.addView(makeRow(grantNotifBtn, appPickerBtn))
-        root.addView(makeRow(testBtn, clearTestBtn))
-        root.addView(makeSection("التشخيص والنظام"))
-        root.addView(makeRow(diagBtn, copyDiagBtn))
-        root.addView(makeRow(restartSysUiBtn, resetBtn))
-        root.addView(diagStatusView)
+        root.addView(tabBar)
+        root.addView(tabGeneral)
+        root.addView(tabPosition)
+        root.addView(tabAppearance)
+        root.addView(tabDiag)
 
         setContentView(ScrollView(this).apply {
             fitsSystemWindows = true
@@ -376,6 +485,17 @@ class MainActivity : AppCompatActivity() {
             putExtra(NowBarActions.EXTRA_AOD_PEEK, prefs.getBoolean("aod_peek", false))
             putExtra(NowBarActions.EXTRA_PILL_SCALE, prefs.getFloat("pill_scale", 1.0f))
             putExtra(NowBarActions.EXTRA_PILL_THEME, prefs.getInt("pill_theme", 0))
+            putExtra(NowBarActions.EXTRA_HOME_OFFSET_X, prefs.getInt("home_offset_x", 0))
+            putExtra(NowBarActions.EXTRA_HOME_OFFSET_Y, prefs.getInt("home_offset_y", 0))
+            putExtra(NowBarActions.EXTRA_EDGE_ROUNDING, prefs.getInt("edge_rounding", 100))
+            putExtra(NowBarActions.EXTRA_MAX_WIDTH_PCT, prefs.getInt("max_width_pct", 100))
+            putExtra(NowBarActions.EXTRA_MAX_TEXT_LINES, prefs.getInt("max_text_lines", 3))
+            putExtra(NowBarActions.EXTRA_SHOW_AS_NOTCH, prefs.getBoolean("show_as_notch", false))
+            putExtra(NowBarActions.EXTRA_QUICK_ANIM, prefs.getBoolean("quick_anim", false))
+            putExtra(NowBarActions.EXTRA_AUTO_COLOR, prefs.getBoolean("auto_color", true))
+            putExtra(NowBarActions.EXTRA_AUTO_EXPAND, prefs.getBoolean("auto_expand", false))
+            putExtra(NowBarActions.EXTRA_HIDE_IN_FG, prefs.getBoolean("hide_in_fg", false))
+            putExtra(NowBarActions.EXTRA_SYSTEM_EVENTS, prefs.getBoolean("system_events", true))
         })
         val allowed = prefs.getStringSet("allowed_apps", emptySet()) ?: emptySet()
         sendBroadcast(Intent(NowBarActions.ACTION_ALLOWED_APPS_CHANGED).apply {

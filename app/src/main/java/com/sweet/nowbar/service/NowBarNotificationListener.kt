@@ -2,6 +2,7 @@ package com.sweet.nowbar.service
 
 import android.app.ActivityOptions
 import android.app.Notification
+import android.app.NotificationManager
 import android.app.RemoteInput
 import android.content.BroadcastReceiver
 import android.content.ComponentName
@@ -263,15 +264,22 @@ class NowBarNotificationListener : NotificationListenerService() {
     private fun scanLiveAppNotifications() {
         val prefs = getSharedPreferences("nowbar_prefs", Context.MODE_PRIVATE)
         val allowed = prefs.getStringSet("allowed_apps", emptySet()) ?: emptySet()
+        val ignoreDnd = prefs.getBoolean("ignore_dnd", false)
+        val ignoreNonRemovable = prefs.getBoolean("ignore_non_removable", false)
+        if (ignoreDnd) {
+            val nm = getSystemService(Context.NOTIFICATION_SERVICE) as? NotificationManager
+            val filter = nm?.currentInterruptionFilter ?: NotificationManager.INTERRUPTION_FILTER_ALL
+            if (filter != NotificationManager.INTERRUPTION_FILTER_ALL) {
+                return
+            }
+        }
         val list = runCatching { activeNotifications }.getOrNull().orEmpty()
 
         val currentKeys = HashSet<String>()
         for (sbn in list) {
             if (!allowed.contains(sbn.packageName)) continue
             if (sbn.notification.flags and Notification.FLAG_GROUP_SUMMARY != 0) continue
-            currentKeys.add(sbn.key)
-            activeNotifs[sbn.key] = sbn
-
+            if (sbn.notification.category == Notification.CATEGORY_CALL) continue
             val extras = sbn.notification.extras
             val title = extras.getCharSequence(Notification.EXTRA_TITLE)?.toString().orEmpty()
             val text = extras.getCharSequence(Notification.EXTRA_TEXT)?.toString().orEmpty()
@@ -281,6 +289,12 @@ class NowBarNotificationListener : NotificationListenerService() {
             val progress = extras.getInt(Notification.EXTRA_PROGRESS, 0)
             val maxProgress = extras.getInt(Notification.EXTRA_PROGRESS_MAX, 0)
             val categoryTag = detectCategoryTag(sbn.packageName, "$title $bodyText", maxProgress)
+            val isNonRemovable = sbn.isOngoing || (sbn.notification.flags and Notification.FLAG_NO_CLEAR) != 0
+            if (ignoreNonRemovable && isNonRemovable && maxProgress <= 0 && categoryTag.isEmpty()) {
+                continue
+            }
+            currentKeys.add(sbn.key)
+            activeNotifs[sbn.key] = sbn
             val hasReply = findReplyAction(sbn.notification) != null
             val appName = runCatching {
                 val ai = packageManager.getApplicationInfo(sbn.packageName, 0)

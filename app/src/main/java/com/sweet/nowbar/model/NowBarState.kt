@@ -39,6 +39,13 @@ sealed class NowBarCard(val id: String) {
         val iconBytes: ByteArray? = null
     ) : NowBarCard("call_$notifKey")
 
+    data class SystemEvent(
+        val eventId: String,
+        val title: String,
+        val subtitle: String,
+        val iconType: String
+    ) : NowBarCard("sys_$eventId")
+
     data class LiveApp(
         val notifKey: String,
         val packageName: String,
@@ -112,4 +119,15 @@ object NowBarActions {
     const val EXTRA_PILL_THEME = "pill_theme"
     const val EXTRA_STATUS_BAR_PILL = "status_bar_pill"
     const val EXTRA_AOD_PEEK = "aod_peek"
+    const val EXTRA_HOME_OFFSET_X = "home_offset_x"
+    const val EXTRA_HOME_OFFSET_Y = "home_offset_y"
+    const val EXTRA_EDGE_ROUNDING = "edge_rounding"
+    const val EXTRA_MAX_WIDTH_PCT = "max_width_pct"
+    const val EXTRA_MAX_TEXT_LINES = "max_text_lines"
+    const val EXTRA_SHOW_AS_NOTCH = "show_as_notch"
+    const val EXTRA_QUICK_ANIM = "quick_anim"
+    const val EXTRA_AUTO_COLOR = "auto_color"
+    const val EXTRA_AUTO_EXPAND = "auto_expand"
+    const val EXTRA_HIDE_IN_FG = "hide_in_fg"
+    const val EXTRA_SYSTEM_EVENTS = "system_events"
 }
