@@ -14,7 +14,9 @@ import android.graphics.drawable.GradientDrawable
 import android.graphics.drawable.LayerDrawable
 import android.os.Handler
 import android.os.Looper
+import android.text.Editable
 import android.text.TextUtils
+import android.text.TextWatcher
 import android.transition.ChangeBounds
 import android.transition.Fade
 import android.transition.TransitionManager
@@ -56,6 +58,8 @@ class NowBarPillView(context: Context) : FrameLayout(context) {
 
     var onPositionDragged: ((dx: Int, dy: Int, finished: Boolean) -> Unit)? = null
     var onFocusRequested: ((Boolean) -> Unit)? = null
+    var onUserInteraction: (() -> Unit)? = null
+    var onExpandedChanged: ((Boolean) -> Unit)? = null
 
     private val autoCollapseHandler = Handler(Looper.getMainLooper())
     private val autoCollapseRunnable = Runnable { collapse() }
@@ -177,6 +181,13 @@ class NowBarPillView(context: Context) : FrameLayout(context) {
             setColor(Color.parseColor("#26FFFFFF"))
             cornerRadius = dp(18).toFloat()
         }
+        addTextChangedListener(object : TextWatcher {
+            override fun beforeTextChanged(s: CharSequence?, start: Int, count: Int, after: Int) {}
+            override fun onTextChanged(s: CharSequence?, start: Int, before: Int, count: Int) {
+                onUserInteraction?.invoke()
+            }
+            override fun afterTextChanged(s: Editable?) {}
+        })
     }
 
     private val replySendBtn = TextView(context).apply {
@@ -234,6 +245,7 @@ class NowBarPillView(context: Context) : FrameLayout(context) {
         }
 
         override fun onSingleTapConfirmed(e: MotionEvent): Boolean {
+            onUserInteraction?.invoke()
             toggleExpanded()
             return true
         }
@@ -244,12 +256,19 @@ class NowBarPillView(context: Context) : FrameLayout(context) {
             velocityX: Float,
             velocityY: Float
         ): Boolean {
-            if (cards.size <= 1 || e1 == null) return false
+            if (e1 == null) return false
             val dx = e2.x - e1.x
             val dy = e2.y - e1.y
+            if (isExpanded && abs(dy) > abs(dx) && dy > dp(28) && velocityY > 120) {
+                onUserInteraction?.invoke()
+                collapse()
+                return true
+            }
+            if (cards.size <= 1) return false
             val horizontal = abs(dx) > abs(dy) && abs(dx) > dp(32) && abs(velocityX) > 120
             val vertical = abs(dy) > abs(dx) && abs(dy) > dp(24) && abs(velocityY) > 120
             if (horizontal || vertical) {
+                onUserInteraction?.invoke()
                 val forward = if (abs(dx) > abs(dy)) dx < 0 else dy < 0
                 currentIndex = if (forward) {
                     (currentIndex + 1) % cards.size
@@ -335,12 +354,15 @@ class NowBarPillView(context: Context) : FrameLayout(context) {
                 return@setOnTouchListener true
             }
             if (event.actionMasked == MotionEvent.ACTION_DOWN) {
+                onUserInteraction?.invoke()
                 scheduleAutoCollapseIfExpanded()
                 container.animate()
                     .scaleX(0.965f)
                     .scaleY(0.965f)
                     .setDuration(85L)
                     .start()
+            } else if (event.actionMasked == MotionEvent.ACTION_MOVE) {
+                onUserInteraction?.invoke()
             } else if (event.actionMasked == MotionEvent.ACTION_UP || event.actionMasked == MotionEvent.ACTION_CANCEL) {
                 container.animate()
                     .scaleX(1f)
@@ -355,14 +377,30 @@ class NowBarPillView(context: Context) : FrameLayout(context) {
         visibility = View.GONE
     }
 
+    private fun cardPriority(card: NowBarCard): Int = when (card) {
+        is NowBarCard.LiveApp -> 0
+        is NowBarCard.Timer -> 1
+        is NowBarCard.Media -> 2
+        is NowBarCard.Charging -> 3
+    }
+
     fun updateCard(card: NowBarCard) {
+        val activeId = cards.getOrNull(currentIndex)?.id
         val idx = cards.indexOfFirst { it.id == card.id }
+        val isNew = idx < 0
         if (idx >= 0) {
             cards[idx] = card
         } else {
             cards.add(card)
         }
-        if (currentIndex >= cards.size) currentIndex = 0
+        cards.sortBy { cardPriority(it) }
+        currentIndex = if (isNew && card !is NowBarCard.Charging) {
+            cards.indexOfFirst { it.id == card.id }.coerceAtLeast(0)
+        } else if (activeId != null) {
+            cards.indexOfFirst { it.id == activeId }.coerceAtLeast(0)
+        } else {
+            0
+        }
         render()
     }
 
@@ -410,6 +448,7 @@ class NowBarPillView(context: Context) : FrameLayout(context) {
         if (isExpanded) {
             TransitionManager.beginDelayedTransition(this, buildMorphTransition(false))
             isExpanded = false
+            onExpandedChanged?.invoke(false)
             render()
         }
     }
@@ -418,6 +457,7 @@ class NowBarPillView(context: Context) : FrameLayout(context) {
         val expanding = !isExpanded
         TransitionManager.beginDelayedTransition(this, buildMorphTransition(expanding))
         isExpanded = expanding
+        onExpandedChanged?.invoke(expanding)
         scheduleAutoCollapseIfExpanded()
         render()
         container.scaleX = if (expanding) 0.96f else 1.02f
