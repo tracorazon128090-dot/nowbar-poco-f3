@@ -26,6 +26,7 @@ class NowBarNotificationListener : NotificationListenerService() {
     private var mediaSessionManager: MediaSessionManager? = null
     private var activeController: MediaController? = null
     private val activeNotifs = ConcurrentHashMap<String, StatusBarNotification>()
+    private val activeCallKeys = ConcurrentHashMap.newKeySet<String>()
     private val appIconCache = ConcurrentHashMap<String, ByteArray>()
 
     private val sessionListener = MediaSessionManager.OnActiveSessionsChangedListener { controllers ->
@@ -117,11 +118,13 @@ class NowBarNotificationListener : NotificationListenerService() {
 
     override fun onNotificationPosted(sbn: StatusBarNotification?) {
         scanTimerNotifications()
+        scanCallNotifications()
         scanLiveAppNotifications()
     }
 
     override fun onNotificationRemoved(sbn: StatusBarNotification?) {
         scanTimerNotifications()
+        scanCallNotifications()
         scanLiveAppNotifications()
     }
 
@@ -168,6 +171,44 @@ class NowBarNotificationListener : NotificationListenerService() {
         sendBroadcast(intent)
     }
 
+    private fun scanCallNotifications() {
+        val list = runCatching { activeNotifications }.getOrNull().orEmpty()
+        val currentCalls = HashSet<String>()
+        for (sbn in list) {
+            val notif = sbn.notification
+            if (notif.category != Notification.CATEGORY_CALL) continue
+            currentCalls.add(sbn.key)
+            activeCallKeys.add(sbn.key)
+            activeNotifs[sbn.key] = sbn
+
+            val extras = notif.extras
+            val caller = extras.getCharSequence(Notification.EXTRA_TITLE)?.toString().orEmpty()
+            val status = extras.getCharSequence(Notification.EXTRA_TEXT)?.toString().orEmpty()
+            val startTime = if (notif.`when` > 0L) notif.`when` else System.currentTimeMillis()
+            val iconBytes = getAppIconBytes(sbn.packageName)
+
+            sendBroadcast(Intent(NowBarActions.ACTION_CALL_UPDATE).apply {
+                putExtra(NowBarActions.EXTRA_ACTIVE, true)
+                putExtra(NowBarActions.EXTRA_NOTIF_KEY, sbn.key)
+                putExtra(NowBarActions.EXTRA_PACKAGE, sbn.packageName)
+                putExtra(NowBarActions.EXTRA_TITLE, caller.ifBlank { "مكالمة جارية" })
+                putExtra(NowBarActions.EXTRA_TEXT, status.ifBlank { "مكالمة نشطة" })
+                putExtra(NowBarActions.EXTRA_START_TIME, startTime)
+                iconBytes?.let { putExtra(NowBarActions.EXTRA_ART_BYTES, it) }
+            })
+        }
+
+        val removedCalls = activeCallKeys.filter { !currentCalls.contains(it) }
+        for (key in removedCalls) {
+            activeCallKeys.remove(key)
+            activeNotifs.remove(key)
+            sendBroadcast(Intent(NowBarActions.ACTION_CALL_UPDATE).apply {
+                putExtra(NowBarActions.EXTRA_ACTIVE, false)
+                putExtra(NowBarActions.EXTRA_NOTIF_KEY, key)
+            })
+        }
+    }
+
     private fun scanTimerNotifications() {
         val timerNotif = runCatching { activeNotifications }.getOrNull()?.firstOrNull { sbn ->
             val pkg = sbn.packageName
@@ -195,6 +236,44 @@ class NowBarNotificationListener : NotificationListenerService() {
         sendBroadcast(intent)
     }
 
+    private fun scanCallNotifications() {
+        val list = runCatching { activeNotifications }.getOrNull().orEmpty()
+        val currentCalls = HashSet<String>()
+        for (sbn in list) {
+            val notif = sbn.notification
+            if (notif.category != Notification.CATEGORY_CALL) continue
+            currentCalls.add(sbn.key)
+            activeCallKeys.add(sbn.key)
+            activeNotifs[sbn.key] = sbn
+
+            val extras = notif.extras
+            val caller = extras.getCharSequence(Notification.EXTRA_TITLE)?.toString().orEmpty()
+            val status = extras.getCharSequence(Notification.EXTRA_TEXT)?.toString().orEmpty()
+            val startTime = if (notif.`when` > 0L) notif.`when` else System.currentTimeMillis()
+            val iconBytes = getAppIconBytes(sbn.packageName)
+
+            sendBroadcast(Intent(NowBarActions.ACTION_CALL_UPDATE).apply {
+                putExtra(NowBarActions.EXTRA_ACTIVE, true)
+                putExtra(NowBarActions.EXTRA_NOTIF_KEY, sbn.key)
+                putExtra(NowBarActions.EXTRA_PACKAGE, sbn.packageName)
+                putExtra(NowBarActions.EXTRA_TITLE, caller.ifBlank { "مكالمة جارية" })
+                putExtra(NowBarActions.EXTRA_TEXT, status.ifBlank { "مكالمة نشطة" })
+                putExtra(NowBarActions.EXTRA_START_TIME, startTime)
+                iconBytes?.let { putExtra(NowBarActions.EXTRA_ART_BYTES, it) }
+            })
+        }
+
+        val removedCalls = activeCallKeys.filter { !currentCalls.contains(it) }
+        for (key in removedCalls) {
+            activeCallKeys.remove(key)
+            activeNotifs.remove(key)
+            sendBroadcast(Intent(NowBarActions.ACTION_CALL_UPDATE).apply {
+                putExtra(NowBarActions.EXTRA_ACTIVE, false)
+                putExtra(NowBarActions.EXTRA_NOTIF_KEY, key)
+            })
+        }
+    }
+
     private fun scanLiveAppNotifications() {
         val prefs = getSharedPreferences("nowbar_prefs", Context.MODE_PRIVATE)
         val allowed = prefs.getStringSet("allowed_apps", emptySet()) ?: emptySet()
@@ -211,7 +290,8 @@ class NowBarNotificationListener : NotificationListenerService() {
             val title = extras.getCharSequence(Notification.EXTRA_TITLE)?.toString().orEmpty()
             val text = extras.getCharSequence(Notification.EXTRA_TEXT)?.toString().orEmpty()
             val bigText = extras.getCharSequence(Notification.EXTRA_BIG_TEXT)?.toString().orEmpty()
-            val bodyText = bigText.ifBlank { text }
+            val bodyText = extractMultiMessageBody(extras, bigText.ifBlank { text })
+            val otpCode = extractOtpCode("$title $bodyText")
             val progress = extras.getInt(Notification.EXTRA_PROGRESS, 0)
             val maxProgress = extras.getInt(Notification.EXTRA_PROGRESS_MAX, 0)
             val hasReply = findReplyAction(sbn.notification) != null
@@ -231,11 +311,12 @@ class NowBarNotificationListener : NotificationListenerService() {
                 putExtra(NowBarActions.EXTRA_PROGRESS, progress)
                 putExtra(NowBarActions.EXTRA_PROGRESS_MAX, maxProgress)
                 putExtra(NowBarActions.EXTRA_HAS_REPLY, hasReply)
+                putExtra(NowBarActions.EXTRA_OTP_CODE, otpCode)
                 iconBytes?.let { putExtra(NowBarActions.EXTRA_ART_BYTES, it) }
             })
         }
 
-        val removed = activeNotifs.keys.filter { !currentKeys.contains(it) }
+        val removed = activeNotifs.keys.filter { !currentKeys.contains(it) && !activeCallKeys.contains(it) }
         for (key in removed) {
             activeNotifs.remove(key)
             sendBroadcast(Intent(NowBarActions.ACTION_LIVE_APP_UPDATE).apply {
@@ -243,6 +324,36 @@ class NowBarNotificationListener : NotificationListenerService() {
                 putExtra(NowBarActions.EXTRA_NOTIF_KEY, key)
             })
         }
+    }
+
+    @Suppress("DEPRECATION")
+    private fun extractMultiMessageBody(extras: Bundle, fallback: String): String {
+        val msgArray = extras.getParcelableArray(Notification.EXTRA_MESSAGES)
+        if (!msgArray.isNullOrEmpty()) {
+            val lines = msgArray.takeLast(3).mapNotNull { item ->
+                val b = item as? Bundle ?: return@mapNotNull null
+                val txt = b.getCharSequence("text")?.toString()?.trim().orEmpty()
+                if (txt.isBlank()) return@mapNotNull null
+                val sender = b.getCharSequence("sender")?.toString()?.trim()
+                if (!sender.isNullOrBlank()) "$sender: $txt" else txt
+            }
+            if (lines.isNotEmpty()) return lines.joinToString("\n")
+        }
+        val textLines = extras.getCharSequenceArray(Notification.EXTRA_TEXT_LINES)
+        if (!textLines.isNullOrEmpty()) {
+            val lines = textLines.takeLast(3).mapNotNull { it?.toString()?.trim()?.takeIf(String::isNotBlank) }
+            if (lines.isNotEmpty()) return lines.joinToString("\n")
+        }
+        return fallback
+    }
+
+    private fun extractOtpCode(input: String): String {
+        val hasKeyword = Regex(
+            "(code|otp|pin|verify|verification|passcode|كود|رمز|تأكيد|التحقق|تحقق)",
+            RegexOption.IGNORE_CASE
+        ).containsMatchIn(input)
+        if (!hasKeyword) return ""
+        return Regex("\\b(\\d{4,8})\\b").find(input)?.groupValues?.getOrNull(1).orEmpty()
     }
 
     private fun findReplyAction(notif: Notification): Pair<Notification.Action, RemoteInput>? {

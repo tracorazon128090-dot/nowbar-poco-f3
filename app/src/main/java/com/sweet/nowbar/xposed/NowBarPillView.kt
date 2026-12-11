@@ -1,5 +1,7 @@
 package com.sweet.nowbar.xposed
 
+import android.content.ClipData
+import android.content.ClipboardManager
 import android.content.Context
 import android.content.Intent
 import android.content.res.ColorStateList
@@ -52,6 +54,8 @@ class NowBarPillView(context: Context) : FrameLayout(context) {
     private var isExpanded = false
     private var allowedVisible = true
     private var isPrivacyLocked = false
+    private var miniMode = false
+    private var pillTheme = 0
     private var wasChargingActive = false
     private var isDraggingPosition = false
     private var lastRawX = 0f
@@ -64,6 +68,14 @@ class NowBarPillView(context: Context) : FrameLayout(context) {
 
     private val autoCollapseHandler = Handler(Looper.getMainLooper())
     private val autoCollapseRunnable = Runnable { collapse() }
+    private val callTickRunnable = object : Runnable {
+        override fun run() {
+            if (visibility == View.VISIBLE && cards.getOrNull(currentIndex) is NowBarCard.Call) {
+                render()
+                autoCollapseHandler.postDelayed(this, 1000L)
+            }
+        }
+    }
 
     // Subtle stacked card peek underneath when multiple cards are active
     private val stackPeek = View(context).apply {
@@ -383,10 +395,11 @@ class NowBarPillView(context: Context) : FrameLayout(context) {
     }
 
     private fun cardPriority(card: NowBarCard): Int = when (card) {
-        is NowBarCard.LiveApp -> 0
-        is NowBarCard.Timer -> 1
-        is NowBarCard.Media -> 2
-        is NowBarCard.Charging -> 3
+        is NowBarCard.Call -> 0
+        is NowBarCard.LiveApp -> 1
+        is NowBarCard.Timer -> 2
+        is NowBarCard.Media -> 3
+        is NowBarCard.Charging -> 4
     }
 
     fun updateCard(card: NowBarCard) {
@@ -428,6 +441,20 @@ class NowBarPillView(context: Context) : FrameLayout(context) {
             if (locked) {
                 closeReplyBox()
             }
+            render()
+        }
+    }
+
+    fun setMiniMode(mini: Boolean) {
+        if (miniMode != mini) {
+            miniMode = mini
+            render()
+        }
+    }
+
+    fun setPillTheme(theme: Int) {
+        if (pillTheme != theme) {
+            pillTheme = theme
             render()
         }
     }
@@ -611,12 +638,84 @@ class NowBarPillView(context: Context) : FrameLayout(context) {
             wasChargingActive = false
         }
 
-        container.minimumWidth = dp(if (isExpanded) 292 else 232)
-        stackPeek.visibility = if (!isExpanded && cards.size > 1) View.VISIBLE else View.GONE
+        val isSlimMini = miniMode && !isExpanded
+        container.minimumWidth = dp(if (isExpanded) 292 else if (isSlimMini) 136 else 232)
+        if (isSlimMini) {
+            container.setPadding(dp(10), dp(4), dp(10), dp(4))
+            compactTitle.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f)
+            compactTitle.maxWidth = dp(105)
+        } else {
+            container.setPadding(dp(12), dp(7), dp(12), dp(7))
+            compactTitle.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13.5f)
+            compactTitle.maxWidth = dp(175)
+        }
+        stackPeek.visibility = if (!isExpanded && !isSlimMini && cards.size > 1) View.VISIBLE else View.GONE
         dotsIndicator.text = if (cards.size > 1) "${currentIndex + 1}/${cards.size}" else ""
-        dotsIndicator.visibility = if (cards.size > 1) View.VISIBLE else View.GONE
+        dotsIndicator.visibility = if (cards.size > 1 && !isSlimMini) View.VISIBLE else View.GONE
 
+        autoCollapseHandler.removeCallbacks(callTickRunnable)
         when (card) {
+            is NowBarCard.Call -> {
+                val bmp = card.iconBytes?.let {
+                    runCatching { BitmapFactory.decodeByteArray(it, 0, it.size) }.getOrNull()
+                }
+                if (bmp != null) {
+                    val iconSize = dp(if (isExpanded) 42 else if (isSlimMini) 20 else 30)
+                    artView.layoutParams = (artView.layoutParams as LinearLayout.LayoutParams).apply {
+                        width = iconSize
+                        height = iconSize
+                        marginEnd = dp(if (isSlimMini) 6 else 10)
+                    }
+                    artView.setImageBitmap(bmp)
+                    artView.visibility = View.VISIBLE
+                    iconBadge.visibility = View.GONE
+                } else {
+                    artView.visibility = View.GONE
+                    iconBadge.visibility = View.VISIBLE
+                    iconBadge.setImageDrawable(NowBarIcons.bolt(Color.parseColor("#30D158")))
+                }
+                waveformView.setPlaying(true)
+                waveformView.visibility = View.VISIBLE
+                quickPlayBtn.visibility = View.GONE
+                mediaProgressRow.visibility = View.GONE
+                container.background = createPillBackground(isExpanded, Color.parseColor("#FF12261A"))
+
+                val elapsedSec = ((System.currentTimeMillis() - card.startTimeMs) / 1000L).coerceAtLeast(0L)
+                val mm = elapsedSec / 60L
+                val ss = elapsedSec % 60L
+                val timerStr = String.format("%02d:%02d", mm, ss)
+
+                compactTitle.text = if (isSlimMini) timerStr else card.callerName
+                compactSub.text = if (isExpanded) "${card.statusText} • $timerStr" else timerStr
+                compactSub.visibility = if (isSlimMini) View.GONE else View.VISIBLE
+
+                expandedInfoText.text = "📞 ${card.callerName}\n${card.statusText} • $timerStr"
+                expandedInfoText.visibility = View.VISIBLE
+
+                controlsRow.removeAllViews()
+                if (cards.size > 1) {
+                    controlsRow.addView(createTextChip("‹") {
+                        closeReplyBox()
+                        currentIndex = (currentIndex - 1 + cards.size) % cards.size
+                        animateCardSwitch(false)
+                    })
+                }
+                controlsRow.addView(createTextChip("فتح المكالمة") {
+                    closeReplyBox()
+                    context.sendBroadcast(Intent(NowBarActions.ACTION_OPEN_LIVE_APP).apply {
+                        putExtra(NowBarActions.EXTRA_NOTIF_KEY, card.notifKey)
+                    })
+                    collapse()
+                })
+                if (cards.size > 1) {
+                    controlsRow.addView(createTextChip("›") {
+                        closeReplyBox()
+                        currentIndex = (currentIndex + 1) % cards.size
+                        animateCardSwitch(true)
+                    })
+                }
+                autoCollapseHandler.postDelayed(callTickRunnable, 1000L)
+            }
             is NowBarCard.Media -> {
                 val bmp = card.artBytes?.let {
                     runCatching { BitmapFactory.decodeByteArray(it, 0, it.size) }.getOrNull()
@@ -761,7 +860,7 @@ class NowBarPillView(context: Context) : FrameLayout(context) {
                     isExpanded -> card.appName
                     else -> card.text.ifBlank { card.appName }
                 }
-                compactSub.visibility = View.VISIBLE
+                compactSub.visibility = if (isSlimMini) View.GONE else View.VISIBLE
 
                 expandedInfoText.text = if (isPrivacyLocked) {
                     "🔒 افتح القفل بالبصمة أو الوجه لعرض الرسالة والرد"
@@ -794,6 +893,16 @@ class NowBarPillView(context: Context) : FrameLayout(context) {
                         openReplyBox(card.notifKey)
                     })
                 }
+                if (card.otpCode.isNotBlank() && !isPrivacyLocked) {
+                    val otpChip = createTextChip("📋 ${card.otpCode}") {}
+                    otpChip.setOnClickListener {
+                        onUserInteraction?.invoke()
+                        val cm = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+                        cm.setPrimaryClip(ClipData.newPlainText("OTP", card.otpCode))
+                        otpChip.text = "تم النسخ ✓"
+                    }
+                    controlsRow.addView(otpChip)
+                }
                 controlsRow.addView(createTextChip("فتح") {
                     closeReplyBox()
                     context.sendBroadcast(Intent(NowBarActions.ACTION_OPEN_LIVE_APP).apply {
@@ -818,6 +927,9 @@ class NowBarPillView(context: Context) : FrameLayout(context) {
             }
         }
 
+        if (isSlimMini) {
+            compactSub.visibility = View.GONE
+        }
         expandedSection.visibility = if (isExpanded) View.VISIBLE else View.GONE
     }
 
@@ -898,8 +1010,13 @@ class NowBarPillView(context: Context) : FrameLayout(context) {
     }
 
     private fun createPillBackground(expanded: Boolean, color: Int): GradientDrawable {
+        val themedColor = when (pillTheme) {
+            1 -> (color and 0x00FFFFFF) or (0xBF shl 24)
+            2 -> if (color == Color.parseColor("#FF14161D")) Color.parseColor("#FF162136") else color
+            else -> color
+        }
         return GradientDrawable().apply {
-            setColor(color)
+            setColor(themedColor)
             cornerRadius = dp(if (expanded) 26 else 32).toFloat()
             setStroke(dp(1), Color.parseColor("#38FFFFFF"))
         }

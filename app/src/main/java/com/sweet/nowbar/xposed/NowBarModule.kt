@@ -45,6 +45,7 @@ class NowBarModule : IXposedHookLoadPackage {
     private var isReplyFocusActive = false
     private var wasImeVisible = false
     private var hideLockContent = true
+    private var statusBarPill = true
     private var lastUserActivityMs = 0L
     private var wasChargingPlugged = false
     private var moduleEnabled = true
@@ -218,6 +219,7 @@ class NowBarModule : IXposedHookLoadPackage {
             AxDynamicBarHooks.allowedApps = prefs.getStringSet("allowed_apps", emptySet())?.toSet() ?: emptySet()
             showCustomOverlay = prefs.getBoolean("show_custom_overlay", true)
             hideLockContent = prefs.getBoolean("hide_lock_content", true)
+            statusBarPill = prefs.getBoolean("status_bar_pill", true)
             lockX = prefs.getInt("lock_x", 0)
             lockY = prefs.getInt("lock_y", 180)
             homeX = prefs.getInt("home_x", 0)
@@ -374,6 +376,7 @@ class NowBarModule : IXposedHookLoadPackage {
             addAction(Intent.ACTION_CONFIGURATION_CHANGED)
             addAction(NowBarActions.ACTION_MEDIA_UPDATE)
             addAction(NowBarActions.ACTION_TIMER_UPDATE)
+            addAction(NowBarActions.ACTION_CALL_UPDATE)
             addAction(NowBarActions.ACTION_LIVE_APP_UPDATE)
             addAction(NowBarActions.ACTION_ALLOWED_APPS_CHANGED)
             addAction(NowBarActions.ACTION_SETTINGS_CHANGED)
@@ -491,6 +494,26 @@ class NowBarModule : IXposedHookLoadPackage {
                         )
                     }
 
+                    NowBarActions.ACTION_CALL_UPDATE -> {
+                        val key = intent.getStringExtra(NowBarActions.EXTRA_NOTIF_KEY) ?: return
+                        val active = intent.getBooleanExtra(NowBarActions.EXTRA_ACTIVE, false)
+                        if (!active) {
+                            view.removeCard("call_$key")
+                            return
+                        }
+                        view.updateCard(
+                            NowBarCard.Call(
+                                notifKey = key,
+                                callerName = intent.getStringExtra(NowBarActions.EXTRA_TITLE) ?: "مكالمة جارية",
+                                statusText = intent.getStringExtra(NowBarActions.EXTRA_TEXT) ?: "مكالمة نشطة",
+                                startTimeMs = intent.getLongExtra(NowBarActions.EXTRA_START_TIME, System.currentTimeMillis()),
+                                packageName = intent.getStringExtra(NowBarActions.EXTRA_PACKAGE) ?: "",
+                                iconBytes = intent.getByteArrayExtra(NowBarActions.EXTRA_ART_BYTES)
+                            )
+                        )
+                        triggerSmartPeek()
+                    }
+
                     NowBarActions.ACTION_LIVE_APP_UPDATE -> {
                         val key = intent.getStringExtra(NowBarActions.EXTRA_NOTIF_KEY) ?: return
                         val pkg = intent.getStringExtra(NowBarActions.EXTRA_PACKAGE) ?: ""
@@ -509,7 +532,8 @@ class NowBarModule : IXposedHookLoadPackage {
                                 progress = intent.getIntExtra(NowBarActions.EXTRA_PROGRESS, 0),
                                 maxProgress = intent.getIntExtra(NowBarActions.EXTRA_PROGRESS_MAX, 0),
                                 hasReply = intent.getBooleanExtra(NowBarActions.EXTRA_HAS_REPLY, false),
-                                iconBytes = intent.getByteArrayExtra(NowBarActions.EXTRA_ART_BYTES)
+                                iconBytes = intent.getByteArrayExtra(NowBarActions.EXTRA_ART_BYTES),
+                                otpCode = intent.getStringExtra(NowBarActions.EXTRA_OTP_CODE) ?: ""
                             )
                         )
                         triggerSmartPeek()
@@ -531,6 +555,7 @@ class NowBarModule : IXposedHookLoadPackage {
                         showCustomOverlay = intent.getBooleanExtra(NowBarActions.EXTRA_SHOW_CUSTOM_OVERLAY, true)
                         AxDynamicBarHooks.hideLockDuplicates = intent.getBooleanExtra(NowBarActions.EXTRA_HIDE_LOCK_DUPLICATES, true)
                         hideLockContent = intent.getBooleanExtra(NowBarActions.EXTRA_HIDE_LOCK_CONTENT, true)
+                        statusBarPill = intent.getBooleanExtra(NowBarActions.EXTRA_STATUS_BAR_PILL, true)
                         lockY = intent.getIntExtra(NowBarActions.EXTRA_LOCK_Y, lockY)
                         homeY = intent.getIntExtra(NowBarActions.EXTRA_HOME_Y, homeY)
                         homeTop = intent.getBooleanExtra(NowBarActions.EXTRA_HOME_TOP, homeTop)
@@ -538,9 +563,12 @@ class NowBarModule : IXposedHookLoadPackage {
                             .edit()
                             .putBoolean("show_custom_overlay", showCustomOverlay)
                             .putBoolean("hide_lock_content", hideLockContent)
+                            .putBoolean("status_bar_pill", statusBarPill)
                             .apply()
                         val scale = intent.getFloatExtra(NowBarActions.EXTRA_PILL_SCALE, 1.0f)
                         view.setPillScale(scale)
+                        val theme = intent.getIntExtra(NowBarActions.EXTRA_PILL_THEME, 0)
+                        view.setPillTheme(theme)
                         applyWindowPosition()
                         updateVisibility()
                     }
@@ -643,11 +671,14 @@ class NowBarModule : IXposedHookLoadPackage {
         val isAodOrOff = !displayOn || ((isDozing || dozeAmount > 0.5f) && dispState != Display.STATE_ON)
 
         val isRealLockScreen = isKeyguardShowing && !isAodOrOff && !isKeyguardOccluded && statusBarState != 2
+        val isUnlockedStatusBar = !isKeyguardShowing && !isAodOrOff && statusBarPill && view.getCardCount() > 0
         val isSmartUnlocked = !isKeyguardShowing && !isAodOrOff && showOnHome &&
             (isCardExpanded || SystemClock.elapsedRealtime() < smartPeekUntilMs)
 
-        val shouldShow = moduleEnabled && showCustomOverlay && !isLandscape && (isRealLockScreen || isSmartUnlocked)
+        val shouldShow = moduleEnabled && showCustomOverlay && !isLandscape &&
+            (isRealLockScreen || isUnlockedStatusBar || isSmartUnlocked)
         lastShouldShow = shouldShow
+        view.setMiniMode(!isKeyguardShowing && isUnlockedStatusBar && !isCardExpanded)
 
         val privacyLocked = isKeyguardShowing && hideLockContent && (km?.isDeviceLocked ?: false)
         view.setPrivacyLocked(privacyLocked)

@@ -16,6 +16,7 @@ import android.os.Looper
 import android.provider.Settings
 import android.widget.LinearLayout
 import android.widget.ScrollView
+import android.widget.SeekBar
 import android.widget.TextView
 import android.widget.Toast
 import androidx.appcompat.app.AppCompatActivity
@@ -98,9 +99,55 @@ class MainActivity : AppCompatActivity() {
         val hideLockContentSwitch = MaterialSwitch(this).apply {
             text = "إخفاء محتوى الرسائل ومنع الرد قبل فتح القفل (بصمة/وجه)"
             isChecked = prefs.getBoolean("hide_lock_content", true)
-            setPadding(0, 0, 0, dp(20))
+            setPadding(0, 0, 0, dp(10))
             setOnCheckedChangeListener { _, isChecked ->
                 prefs.edit().putBoolean("hide_lock_content", isChecked).apply()
+                pushSettings()
+            }
+        }
+
+        val statusBarPillSwitch = MaterialSwitch(this).apply {
+            text = "كبسولة شريط الحالة بعد القفل (حول الكاميرا)"
+            isChecked = prefs.getBoolean("status_bar_pill", true)
+            setPadding(0, 0, 0, dp(14))
+            setOnCheckedChangeListener { _, isChecked ->
+                prefs.edit().putBoolean("status_bar_pill", isChecked).apply()
+                pushSettings()
+            }
+        }
+
+        val scaleLabel = TextView(this).apply {
+            val cur = prefs.getFloat("pill_scale", 1.0f)
+            text = "حجم الكبسولة: ${String.format("%.2fx", cur)}"
+            textSize = 13.5f
+            setPadding(0, dp(4), 0, dp(4))
+        }
+
+        val scaleBar = SeekBar(this).apply {
+            max = 40
+            progress = ((prefs.getFloat("pill_scale", 1.0f) - 0.80f) * 100f).toInt().coerceIn(0, 40)
+            setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
+                override fun onProgressChanged(seekBar: SeekBar?, p: Int, fromUser: Boolean) {
+                    val scale = 0.80f + (p / 100f)
+                    scaleLabel.text = "حجم الكبسولة: ${String.format("%.2fx", scale)}"
+                    if (fromUser) {
+                        prefs.edit().putFloat("pill_scale", scale).apply()
+                        pushSettings()
+                    }
+                }
+                override fun onStartTrackingTouch(seekBar: SeekBar?) {}
+                override fun onStopTrackingTouch(seekBar: SeekBar?) {}
+            })
+        }
+
+        val themeNames = arrayOf("داكن معتم", "زجاجي شفاف", "ملون خفيف")
+        val themeBtn = MaterialButton(this).apply {
+            val curTheme = prefs.getInt("pill_theme", 0).coerceIn(0, 2)
+            text = "نمط الكبسولة: ${themeNames[curTheme]}"
+            setOnClickListener {
+                val next = (prefs.getInt("pill_theme", 0) + 1) % themeNames.size
+                prefs.edit().putInt("pill_theme", next).apply()
+                text = "نمط الكبسولة: ${themeNames[next]}"
                 pushSettings()
             }
         }
@@ -174,6 +221,10 @@ class MainActivity : AppCompatActivity() {
         root.addView(homeSwitch)
         root.addView(hideDupSwitch)
         root.addView(hideLockContentSwitch)
+        root.addView(statusBarPillSwitch)
+        root.addView(scaleLabel)
+        root.addView(scaleBar)
+        root.addView(themeBtn)
         root.addView(notifStatusView)
         root.addView(grantNotifBtn)
         root.addView(appPickerBtn)
@@ -246,6 +297,9 @@ class MainActivity : AppCompatActivity() {
             putExtra(NowBarActions.EXTRA_SHOW_CUSTOM_OVERLAY, true)
             putExtra(NowBarActions.EXTRA_HIDE_LOCK_DUPLICATES, prefs.getBoolean("hide_lock_duplicates", true))
             putExtra(NowBarActions.EXTRA_HIDE_LOCK_CONTENT, prefs.getBoolean("hide_lock_content", true))
+            putExtra(NowBarActions.EXTRA_STATUS_BAR_PILL, prefs.getBoolean("status_bar_pill", true))
+            putExtra(NowBarActions.EXTRA_PILL_SCALE, prefs.getFloat("pill_scale", 1.0f))
+            putExtra(NowBarActions.EXTRA_PILL_THEME, prefs.getInt("pill_theme", 0))
         })
         val allowed = prefs.getStringSet("allowed_apps", emptySet()) ?: emptySet()
         sendBroadcast(Intent(NowBarActions.ACTION_ALLOWED_APPS_CHANGED).apply {
