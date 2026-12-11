@@ -15,7 +15,19 @@ android {
         versionName = "1.0.0"
     }
 
+    signingConfigs {
+        getByName("debug") {
+            storeFile = file("nowbar-debug.keystore")
+            storePassword = "nowbar123"
+            keyAlias = "nowbar"
+            keyPassword = "nowbar123"
+        }
+    }
+
     buildTypes {
+        debug {
+            signingConfig = signingConfigs.getByName("debug")
+        }
         release {
             isMinifyEnabled = false
             proguardFiles(

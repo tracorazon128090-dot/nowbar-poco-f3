@@ -159,6 +159,7 @@ class MainActivity : AppCompatActivity() {
 
     override fun onResume() {
         super.onResume()
+        pushSettings()
         val enabled = isNotificationServiceEnabled()
         notifStatusView.text = if (enabled) {
             "حالة صلاحية الإشعارات: مفعّلة ✓"

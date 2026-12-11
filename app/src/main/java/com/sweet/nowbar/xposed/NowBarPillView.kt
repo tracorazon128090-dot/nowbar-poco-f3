@@ -61,7 +61,7 @@ class NowBarPillView(context: Context) : FrameLayout(context) {
         gravity = Gravity.CENTER
         minimumWidth = dp(200)
         setPadding(dp(12), dp(7), dp(12), dp(7))
-        background = createPillBackground(false, Color.parseColor("#F014161D"))
+        background = createPillBackground(false, Color.parseColor("#F512141A"))
         elevation = dp(12).toFloat()
         outlineProvider = object : ViewOutlineProvider() {
             override fun getOutline(view: View, outline: Outline) {
@@ -146,6 +146,8 @@ class NowBarPillView(context: Context) : FrameLayout(context) {
     }
 
     private val gestureDetector = GestureDetector(context, object : GestureDetector.SimpleOnGestureListener() {
+        override fun onDown(e: MotionEvent): Boolean = true
+
         override fun onSingleTapConfirmed(e: MotionEvent): Boolean {
             toggleExpanded()
             return true
@@ -348,7 +350,7 @@ class NowBarPillView(context: Context) : FrameLayout(context) {
                     artView.visibility = View.GONE
                     iconBadge.visibility = View.VISIBLE
                     iconBadge.setImageDrawable(NowBarIcons.musicNote())
-                    container.background = createPillBackground(isExpanded, Color.parseColor("#E616181F"))
+                    container.background = createPillBackground(isExpanded, Color.parseColor("#F512141A"))
                 }
 
                 compactTitle.text = card.title.ifBlank { "Media Playing" }
@@ -525,7 +527,7 @@ class NowBarPillView(context: Context) : FrameLayout(context) {
 
     private fun createChargingProgressBackground(level: Int, radiusPx: Float): Drawable {
         val background = GradientDrawable().apply {
-            setColor(Color.parseColor("#E616181F"))
+            setColor(Color.parseColor("#F512141A"))
             cornerRadius = radiusPx
             setStroke(dp(1), Color.parseColor("#38FFFFFF"))
         }
@@ -533,8 +535,8 @@ class NowBarPillView(context: Context) : FrameLayout(context) {
         val innerGradient = GradientDrawable(
             GradientDrawable.Orientation.LEFT_RIGHT,
             intArrayOf(
-                Color.parseColor("#5530D158"),
-                Color.parseColor("#8834C759")
+                Color.parseColor("#4D30D158"),
+                Color.parseColor("#7A34C759")
             )
         ).apply {
             cornerRadius = radiusPx
