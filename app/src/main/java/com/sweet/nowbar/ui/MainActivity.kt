@@ -109,9 +109,19 @@ class MainActivity : AppCompatActivity() {
         val statusBarPillSwitch = MaterialSwitch(this).apply {
             text = "كبسولة شريط الحالة بعد القفل (حول الكاميرا)"
             isChecked = prefs.getBoolean("status_bar_pill", true)
-            setPadding(0, 0, 0, dp(14))
+            setPadding(0, 0, 0, dp(10))
             setOnCheckedChangeListener { _, isChecked ->
                 prefs.edit().putBoolean("status_bar_pill", isChecked).apply()
+                pushSettings()
+            }
+        }
+
+        val aodPeekSwitch = MaterialSwitch(this).apply {
+            text = "وضع AOD خفيف لحماية الشاشة (إظهار باهت)"
+            isChecked = prefs.getBoolean("aod_peek", false)
+            setPadding(0, 0, 0, dp(14))
+            setOnCheckedChangeListener { _, isChecked ->
+                prefs.edit().putBoolean("aod_peek", isChecked).apply()
                 pushSettings()
             }
         }
@@ -234,6 +244,24 @@ class MainActivity : AppCompatActivity() {
             }
         }
 
+        val resetBtn = MaterialButton(this).apply {
+            text = "↺ إعادة ضبط الإعدادات والموقع الافتراضي"
+            setOnClickListener {
+                prefs.edit()
+                    .putBoolean("enabled", true)
+                    .putBoolean("show_on_home", false)
+                    .putBoolean("hide_lock_duplicates", true)
+                    .putBoolean("hide_lock_content", true)
+                    .putBoolean("status_bar_pill", true)
+                    .putBoolean("aod_peek", false)
+                    .putFloat("pill_scale", 1.0f)
+                    .putInt("pill_theme", 0)
+                    .apply()
+                recreate()
+                Toast.makeText(this@MainActivity, "تمت إعادة الضبط", Toast.LENGTH_SHORT).show()
+            }
+        }
+
         root.addView(title)
         root.addView(subtitle)
         root.addView(enableSwitch)
@@ -241,6 +269,7 @@ class MainActivity : AppCompatActivity() {
         root.addView(hideDupSwitch)
         root.addView(hideLockContentSwitch)
         root.addView(statusBarPillSwitch)
+        root.addView(aodPeekSwitch)
         root.addView(scaleLabel)
         root.addView(scaleBar)
         root.addView(themeBtn)
@@ -252,6 +281,7 @@ class MainActivity : AppCompatActivity() {
         root.addView(diagBtn)
         root.addView(copyDiagBtn)
         root.addView(restartSysUiBtn)
+        root.addView(resetBtn)
         root.addView(diagStatusView)
 
         setContentView(ScrollView(this).apply { addView(root) })
@@ -318,6 +348,7 @@ class MainActivity : AppCompatActivity() {
             putExtra(NowBarActions.EXTRA_HIDE_LOCK_DUPLICATES, prefs.getBoolean("hide_lock_duplicates", true))
             putExtra(NowBarActions.EXTRA_HIDE_LOCK_CONTENT, prefs.getBoolean("hide_lock_content", true))
             putExtra(NowBarActions.EXTRA_STATUS_BAR_PILL, prefs.getBoolean("status_bar_pill", true))
+            putExtra(NowBarActions.EXTRA_AOD_PEEK, prefs.getBoolean("aod_peek", false))
             putExtra(NowBarActions.EXTRA_PILL_SCALE, prefs.getFloat("pill_scale", 1.0f))
             putExtra(NowBarActions.EXTRA_PILL_THEME, prefs.getInt("pill_theme", 0))
         })

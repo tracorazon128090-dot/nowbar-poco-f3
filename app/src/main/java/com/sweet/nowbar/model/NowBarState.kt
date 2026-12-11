@@ -49,7 +49,8 @@ sealed class NowBarCard(val id: String) {
         val maxProgress: Int = 0,
         val hasReply: Boolean = false,
         val iconBytes: ByteArray? = null,
-        val otpCode: String = ""
+        val otpCode: String = "",
+        val categoryTag: String = ""
     ) : NowBarCard("live_$notifKey")
 }
 
@@ -90,6 +91,7 @@ object NowBarActions {
     const val EXTRA_NOTIF_KEY = "notif_key"
     const val EXTRA_HAS_REPLY = "has_reply"
     const val EXTRA_OTP_CODE = "otp_code"
+    const val EXTRA_CATEGORY_TAG = "category_tag"
     const val EXTRA_START_TIME = "start_time_ms"
     const val EXTRA_REPLY_TEXT = "reply_text"
     const val EXTRA_ALLOWED_APPS = "allowed_apps_list"
@@ -106,4 +108,5 @@ object NowBarActions {
     const val EXTRA_PILL_SCALE = "pill_scale"
     const val EXTRA_PILL_THEME = "pill_theme"
     const val EXTRA_STATUS_BAR_PILL = "status_bar_pill"
+    const val EXTRA_AOD_PEEK = "aod_peek"
 }

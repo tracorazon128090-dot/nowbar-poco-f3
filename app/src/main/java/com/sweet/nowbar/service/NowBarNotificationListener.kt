@@ -272,6 +272,7 @@ class NowBarNotificationListener : NotificationListenerService() {
             val otpCode = extractOtpCode("$title $bodyText")
             val progress = extras.getInt(Notification.EXTRA_PROGRESS, 0)
             val maxProgress = extras.getInt(Notification.EXTRA_PROGRESS_MAX, 0)
+            val categoryTag = detectCategoryTag(sbn.packageName, "$title $bodyText", maxProgress)
             val hasReply = findReplyAction(sbn.notification) != null
             val appName = runCatching {
                 val ai = packageManager.getApplicationInfo(sbn.packageName, 0)
@@ -290,6 +291,7 @@ class NowBarNotificationListener : NotificationListenerService() {
                 putExtra(NowBarActions.EXTRA_PROGRESS_MAX, maxProgress)
                 putExtra(NowBarActions.EXTRA_HAS_REPLY, hasReply)
                 putExtra(NowBarActions.EXTRA_OTP_CODE, otpCode)
+                putExtra(NowBarActions.EXTRA_CATEGORY_TAG, categoryTag)
                 iconBytes?.let { putExtra(NowBarActions.EXTRA_ART_BYTES, it) }
             })
         }
@@ -332,6 +334,23 @@ class NowBarNotificationListener : NotificationListenerService() {
         ).containsMatchIn(input)
         if (!hasKeyword) return ""
         return Regex("\\b(\\d{4,8})\\b").find(input)?.groupValues?.getOrNull(1).orEmpty()
+    }
+
+    private fun detectCategoryTag(pkg: String, text: String, maxProgress: Int): String {
+        val p = pkg.lowercase()
+        val t = text.lowercase()
+        if (p.contains("uber") || p.contains("indrive") || p.contains("careem") ||
+            p.contains("talabat") || p.contains("mrsool") || p.contains("bolt") ||
+            t.contains("في الطريق") || t.contains("الكابتن") || t.contains("arrive") || t.contains("delivery")
+        ) {
+            return "delivery"
+        }
+        if (maxProgress > 0 && (p.contains("chrome") || p.contains("idm") || p.contains("download") ||
+                p.contains("vending") || t.contains("download") || t.contains("تنزيل") || t.contains("تحميل"))
+        ) {
+            return "download"
+        }
+        return ""
     }
 
     private fun findReplyAction(notif: Notification): Pair<Notification.Action, RemoteInput>? {

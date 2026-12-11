@@ -1,5 +1,6 @@
 package com.sweet.nowbar.xposed
 
+import android.animation.ObjectAnimator
 import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
@@ -55,6 +56,7 @@ class NowBarPillView(context: Context) : FrameLayout(context) {
     private var allowedVisible = true
     private var isPrivacyLocked = false
     private var miniMode = false
+    private var isAodMode = false
     private var pillTheme = 0
     private var wasChargingActive = false
     private var isDraggingPosition = false
@@ -65,6 +67,7 @@ class NowBarPillView(context: Context) : FrameLayout(context) {
     var onFocusRequested: ((Boolean) -> Unit)? = null
     var onUserInteraction: (() -> Unit)? = null
     var onExpandedChanged: ((Boolean) -> Unit)? = null
+    var onDismissRequested: (() -> Unit)? = null
 
     private val autoCollapseHandler = Handler(Looper.getMainLooper())
     private val autoCollapseRunnable = Runnable { collapse() }
@@ -277,6 +280,16 @@ class NowBarPillView(context: Context) : FrameLayout(context) {
                 collapse()
                 return true
             }
+            if (!isExpanded && miniMode && abs(dy) > abs(dx) && dy < -dp(24) && abs(velocityY) > 120) {
+                onUserInteraction?.invoke()
+                animateTuckDismiss(true)
+                return true
+            }
+            if (!isExpanded && !miniMode && abs(dy) > abs(dx) && dy > dp(34) && velocityY > 150) {
+                onUserInteraction?.invoke()
+                animateTuckDismiss(false)
+                return true
+            }
             if (cards.size <= 1) return false
             val horizontal = abs(dx) > abs(dy) && abs(dx) > dp(32) && abs(velocityX) > 120
             val vertical = abs(dy) > abs(dx) && abs(dy) > dp(24) && abs(velocityY) > 120
@@ -461,6 +474,54 @@ class NowBarPillView(context: Context) : FrameLayout(context) {
         }
     }
 
+    fun setAodMode(aod: Boolean) {
+        if (isAodMode != aod) {
+            isAodMode = aod
+            if (aod) {
+                isExpanded = false
+                alpha = 0.34f
+                val shiftX = (((System.currentTimeMillis() / 60_000L) % 5) - 2) * dp(2).toFloat()
+                val shiftY = (((System.currentTimeMillis() / 60_000L) % 3) - 1) * dp(2).toFloat()
+                container.translationX = shiftX
+                container.translationY = shiftY
+            } else {
+                alpha = 1f
+                container.translationX = 0f
+                container.translationY = 0f
+            }
+            render()
+        }
+    }
+
+    private fun animateTuckDismiss(upIntoCamera: Boolean) {
+        container.animate()
+            .translationY(dp(if (upIntoCamera) -24 else 24).toFloat())
+            .scaleY(0.45f)
+            .alpha(0f)
+            .setDuration(180L)
+            .setInterpolator(oneUiInterpolator)
+            .withEndAction {
+                container.translationY = 0f
+                container.scaleY = 1f
+                container.alpha = 1f
+                onDismissRequested?.invoke()
+            }
+            .start()
+    }
+
+    private fun setProgressSmooth(target: Int) {
+        val clamped = target.coerceIn(0, 1000)
+        if (abs(mediaProgressBar.progress - clamped) < 8) {
+            mediaProgressBar.progress = clamped
+            return
+        }
+        ObjectAnimator.ofInt(mediaProgressBar, "progress", mediaProgressBar.progress, clamped).apply {
+            duration = 280L
+            interpolator = oneUiInterpolator
+            start()
+        }
+    }
+
     fun setPillScale(scale: Float) {
         val s = scale.coerceIn(0.75f, 1.35f)
         scaleX = s
@@ -515,6 +576,21 @@ class NowBarPillView(context: Context) : FrameLayout(context) {
             .setDuration(260L)
             .setInterpolator(oneUiInterpolator)
             .start()
+        if (expanding) {
+            if (expandedInfoText.visibility == View.VISIBLE) {
+                expandedInfoText.alpha = 0f
+                expandedInfoText.animate().alpha(1f).setStartDelay(45L).setDuration(180L).start()
+            }
+            controlsRow.alpha = 0f
+            controlsRow.translationY = dp(8).toFloat()
+            controlsRow.animate()
+                .alpha(1f)
+                .translationY(0f)
+                .setStartDelay(85L)
+                .setDuration(210L)
+                .setInterpolator(oneUiInterpolator)
+                .start()
+        }
     }
 
     fun closeReplyBox() {
@@ -611,6 +687,14 @@ class NowBarPillView(context: Context) : FrameLayout(context) {
             .setDuration(340L)
             .setInterpolator(OvershootInterpolator(1.15f))
             .start()
+        iconBadge.scaleX = 1.25f
+        iconBadge.scaleY = 1.25f
+        iconBadge.animate()
+            .scaleX(1f)
+            .scaleY(1f)
+            .setDuration(420L)
+            .setInterpolator(OvershootInterpolator(1.4f))
+            .start()
     }
 
     private fun render() {
@@ -676,6 +760,7 @@ class NowBarPillView(context: Context) : FrameLayout(context) {
                     iconBadge.visibility = View.VISIBLE
                     iconBadge.setImageDrawable(NowBarIcons.bolt(Color.parseColor("#30D158")))
                 }
+                waveformView.setAccentColor(Color.parseColor("#30D158"))
                 waveformView.setPlaying(true)
                 waveformView.visibility = View.VISIBLE
                 quickPlayBtn.visibility = View.GONE
@@ -733,11 +818,13 @@ class NowBarPillView(context: Context) : FrameLayout(context) {
                     artView.visibility = View.VISIBLE
                     iconBadge.visibility = View.GONE
                     val accent = extractDarkAccentColor(bmp)
+                    waveformView.setAccentColor(accent)
                     container.background = createMediaGradientBackground(isExpanded, accent)
                 } else {
                     artView.visibility = View.GONE
                     iconBadge.visibility = View.VISIBLE
                     iconBadge.setImageDrawable(NowBarIcons.musicNote())
+                    waveformView.setAccentColor(Color.parseColor("#4ECCA3"))
                     container.background = createPillBackground(isExpanded, Color.parseColor("#FF14161D"))
                 }
 
@@ -751,7 +838,7 @@ class NowBarPillView(context: Context) : FrameLayout(context) {
                 expandedInfoText.visibility = View.GONE
                 if (card.durationMs > 0L) {
                     val ratio = ((card.positionMs.toDouble() / card.durationMs.toDouble()) * 1000.0).toInt().coerceIn(0, 1000)
-                    mediaProgressBar.progress = ratio
+                    setProgressSmooth(ratio)
                     mediaTimeText.text = "${formatMs(card.positionMs)} / ${formatMs(card.durationMs)}"
                     mediaProgressRow.visibility = View.VISIBLE
                 } else {
@@ -786,7 +873,7 @@ class NowBarPillView(context: Context) : FrameLayout(context) {
                 val radius = dp(if (isExpanded) 26 else 32).toFloat()
                 if (isExpanded) {
                     container.background = createPillBackground(true, Color.parseColor("#FF14161D"))
-                    mediaProgressBar.progress = (card.level * 10).coerceIn(0, 1000)
+                    setProgressSmooth(card.level * 10)
                     mediaTimeText.text = "${card.level}%"
                     mediaProgressRow.visibility = View.VISIBLE
                 } else {
@@ -856,7 +943,12 @@ class NowBarPillView(context: Context) : FrameLayout(context) {
                 waveformView.visibility = View.GONE
                 quickPlayBtn.visibility = View.GONE
 
-                compactTitle.text = if (isPrivacyLocked) card.appName else card.title.ifBlank { card.appName }
+                val prefix = when (card.categoryTag) {
+                    "delivery" -> "🚗 "
+                    "download" -> "⬇️ "
+                    else -> ""
+                }
+                compactTitle.text = if (isPrivacyLocked) card.appName else "$prefix${card.title.ifBlank { card.appName }}"
                 compactSub.text = when {
                     isPrivacyLocked -> "🔒 افتح القفل لعرض الرسالة"
                     isExpanded -> card.appName
@@ -873,7 +965,7 @@ class NowBarPillView(context: Context) : FrameLayout(context) {
 
                 if (!isPrivacyLocked && card.maxProgress > 0) {
                     val ratio = ((card.progress.toDouble() / card.maxProgress.toDouble()) * 1000.0).toInt().coerceIn(0, 1000)
-                    mediaProgressBar.progress = ratio
+                    setProgressSmooth(ratio)
                     val pct = (ratio / 10).coerceIn(0, 100)
                     mediaTimeText.text = "$pct%"
                     mediaProgressRow.visibility = View.VISIBLE
