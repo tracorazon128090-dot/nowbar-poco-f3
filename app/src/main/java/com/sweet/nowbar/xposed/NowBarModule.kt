@@ -5,6 +5,7 @@ import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
+import android.content.res.Configuration
 import android.graphics.PixelFormat
 import android.os.BatteryManager
 import android.os.Build
@@ -142,6 +143,7 @@ class NowBarModule : IXposedHookLoadPackage {
             addAction(Intent.ACTION_SCREEN_ON)
             addAction(Intent.ACTION_SCREEN_OFF)
             addAction(Intent.ACTION_USER_PRESENT)
+            addAction(Intent.ACTION_CONFIGURATION_CHANGED)
             addAction(NowBarActions.ACTION_MEDIA_UPDATE)
             addAction(NowBarActions.ACTION_TIMER_UPDATE)
             addAction(NowBarActions.ACTION_SETTINGS_CHANGED)
@@ -162,6 +164,10 @@ class NowBarModule : IXposedHookLoadPackage {
                         }
                     }
 
+                    Intent.ACTION_CONFIGURATION_CHANGED -> {
+                        updateVisibility()
+                    }
+
                     Intent.ACTION_BATTERY_CHANGED -> {
                         val status = intent.getIntExtra(BatteryManager.EXTRA_STATUS, -1)
                         val isCharging = status == BatteryManager.BATTERY_STATUS_CHARGING ||
@@ -175,23 +181,45 @@ class NowBarModule : IXposedHookLoadPackage {
                         val pct = (level * 100) / scale
                         val plugged = intent.getIntExtra(BatteryManager.EXTRA_PLUGGED, 0)
                         val isFast = plugged == BatteryManager.BATTERY_PLUGGED_AC
-                        
-                        // Calculate approximate wattage from BatteryManager current (uA) and voltage (mV)
-                        val wattText = runCatching {
-                            val bm = ctx.getSystemService(Context.BATTERY_SERVICE) as BatteryManager
-                            val currentUa = abs(bm.getIntProperty(BatteryManager.BATTERY_PROPERTY_CURRENT_NOW))
-                            val voltageMv = intent.getIntExtra(BatteryManager.EXTRA_VOLTAGE, 0)
-                            if (currentUa > 0 && voltageMv > 0) {
-                                val watts = (currentUa / 1_000_000.0) * (voltageMv / 1_000.0)
-                                String.format(java.util.Locale.US, "%.1fW", watts)
-                            } else {
-                                ""
-                            }
-                        }.getOrDefault("")
-                        
+
+                        val bm = ctx.getSystemService(Context.BATTERY_SERVICE) as BatteryManager
+                        val currentUa = abs(bm.getIntProperty(BatteryManager.BATTERY_PROPERTY_CURRENT_NOW))
+                        val voltageMv = intent.getIntExtra(BatteryManager.EXTRA_VOLTAGE, 0)
+                        val tempTenths = intent.getIntExtra(BatteryManager.EXTRA_TEMPERATURE, 0)
+
+                        val wattText = if (currentUa > 0 && voltageMv > 0) {
+                            val watts = (currentUa / 1_000_000.0) * (voltageMv / 1_000.0)
+                            String.format(java.util.Locale.US, "%.1fW", watts)
+                        } else ""
+                        val voltageText = if (voltageMv > 0) {
+                            String.format(java.util.Locale.US, "%.2fV", voltageMv / 1000.0)
+                        } else ""
+                        val currentMaText = if (currentUa > 0) "${currentUa / 1000}mA" else ""
+                        val tempText = if (tempTenths > 0) {
+                            String.format(java.util.Locale.US, "%.1f°C", tempTenths / 10.0)
+                        } else ""
+
+                        val remainingMs = runCatching { bm.computeChargeTimeRemaining() }.getOrDefault(-1L)
+                        val timeLeftText = if (remainingMs > 0 && pct < 100) {
+                            val mins = (remainingMs / 60_000L).toInt().coerceAtLeast(1)
+                            val hrs = mins / 60
+                            val rem = mins % 60
+                            if (hrs > 0) "باقي ${hrs}س ${rem}د" else "باقي ${mins}د"
+                        } else ""
+
                         val text = if (pct >= 100) "Full" else if (isFast) "Turbo" else "Charging"
                         view.updateCard(
-                            NowBarCard.Charging(pct, true, isFast, text, wattText)
+                            NowBarCard.Charging(
+                                level = pct,
+                                isCharging = true,
+                                isFastCharging = isFast,
+                                statusText = text,
+                                wattText = wattText,
+                                voltageText = voltageText,
+                                currentMaText = currentMaText,
+                                tempText = tempText,
+                                timeLeftText = timeLeftText
+                            )
                         )
                     }
 
@@ -207,7 +235,9 @@ class NowBarModule : IXposedHookLoadPackage {
                                 artist = intent.getStringExtra(NowBarActions.EXTRA_ARTIST) ?: "",
                                 isPlaying = intent.getBooleanExtra(NowBarActions.EXTRA_IS_PLAYING, false),
                                 packageName = intent.getStringExtra(NowBarActions.EXTRA_PACKAGE) ?: "",
-                                artBytes = intent.getByteArrayExtra(NowBarActions.EXTRA_ART_BYTES)
+                                artBytes = intent.getByteArrayExtra(NowBarActions.EXTRA_ART_BYTES),
+                                durationMs = intent.getLongExtra(NowBarActions.EXTRA_DURATION, 0L),
+                                positionMs = intent.getLongExtra(NowBarActions.EXTRA_POSITION, 0L)
                             )
                         )
                     }
@@ -234,6 +264,8 @@ class NowBarModule : IXposedHookLoadPackage {
                         lockY = intent.getIntExtra(NowBarActions.EXTRA_LOCK_Y, lockY)
                         homeY = intent.getIntExtra(NowBarActions.EXTRA_HOME_Y, homeY)
                         homeTop = intent.getBooleanExtra(NowBarActions.EXTRA_HOME_TOP, homeTop)
+                        val scale = intent.getFloatExtra(NowBarActions.EXTRA_PILL_SCALE, 1.0f)
+                        view.setPillScale(scale)
                         applyWindowPosition()
                         updateVisibility()
                     }
@@ -272,7 +304,8 @@ class NowBarModule : IXposedHookLoadPackage {
 
     private fun updateVisibility() {
         val view = pillView ?: return
-        val shouldShow = moduleEnabled && (isKeyguardShowing || showOnHome)
+        val isLandscape = view.resources.configuration.orientation == Configuration.ORIENTATION_LANDSCAPE
+        val shouldShow = moduleEnabled && !isLandscape && (isKeyguardShowing || showOnHome)
         applyWindowPosition()
         view.setAllowedVisible(shouldShow)
         if (!isKeyguardShowing) {

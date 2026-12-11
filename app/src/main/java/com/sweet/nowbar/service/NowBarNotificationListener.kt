@@ -115,6 +115,14 @@ class NowBarNotificationListener : NotificationListenerService() {
                 )
                 putExtra(NowBarActions.EXTRA_IS_PLAYING, state == PlaybackState.STATE_PLAYING)
                 putExtra(NowBarActions.EXTRA_PACKAGE, controller.packageName)
+                putExtra(
+                    NowBarActions.EXTRA_DURATION,
+                    meta?.getLong(MediaMetadata.METADATA_KEY_DURATION) ?: 0L
+                )
+                putExtra(
+                    NowBarActions.EXTRA_POSITION,
+                    controller.playbackState?.position ?: 0L
+                )
 
                 // Extract and compress album art to 96x96 JPEG
                 val artBytes: ByteArray? = runCatching {

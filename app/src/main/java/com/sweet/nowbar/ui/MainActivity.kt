@@ -101,12 +101,35 @@ class MainActivity : AppCompatActivity() {
         val homeYSeek = SeekBar(this).apply {
             max = 400
             progress = prefs.getInt("home_y", 12)
-            setPadding(0, dp(6), 0, dp(20))
+            setPadding(0, dp(6), 0, dp(16))
             setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
                 override fun onProgressChanged(sb: SeekBar?, p: Int, fromUser: Boolean) {
                     homeYLabel.text = "إزاحة الشاشة الرئيسية: $p px"
                     if (fromUser) {
                         prefs.edit().putInt("home_y", p).apply()
+                        pushSettings()
+                    }
+                }
+                override fun onStartTrackingTouch(sb: SeekBar?) {}
+                override fun onStopTrackingTouch(sb: SeekBar?) {}
+            })
+        }
+
+        val scaleLabel = TextView(this).apply {
+            val pct = prefs.getInt("pill_scale_pct", 100)
+            text = "حجم الكبسولة: $pct%"
+            textSize = 14f
+        }
+        val scaleSeek = SeekBar(this).apply {
+            max = 55 // 75% to 130%
+            progress = (prefs.getInt("pill_scale_pct", 100) - 75).coerceIn(0, 55)
+            setPadding(0, dp(6), 0, dp(20))
+            setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
+                override fun onProgressChanged(sb: SeekBar?, p: Int, fromUser: Boolean) {
+                    val pct = 75 + p
+                    scaleLabel.text = "حجم الكبسولة: $pct%"
+                    if (fromUser) {
+                        prefs.edit().putInt("pill_scale_pct", pct).apply()
                         pushSettings()
                     }
                 }
@@ -150,6 +173,8 @@ class MainActivity : AppCompatActivity() {
         root.addView(lockYSeek)
         root.addView(homeYLabel)
         root.addView(homeYSeek)
+        root.addView(scaleLabel)
+        root.addView(scaleSeek)
         root.addView(notifStatusView)
         root.addView(grantNotifBtn)
         root.addView(testBtn)
@@ -175,6 +200,7 @@ class MainActivity : AppCompatActivity() {
             putExtra(NowBarActions.EXTRA_LOCK_Y, prefs.getInt("lock_y", 180))
             putExtra(NowBarActions.EXTRA_HOME_Y, prefs.getInt("home_y", 12))
             putExtra(NowBarActions.EXTRA_HOME_TOP, prefs.getBoolean("home_top", true))
+            putExtra(NowBarActions.EXTRA_PILL_SCALE, prefs.getInt("pill_scale_pct", 100) / 100f)
         })
     }
 

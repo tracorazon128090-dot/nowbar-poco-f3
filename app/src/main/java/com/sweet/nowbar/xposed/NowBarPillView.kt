@@ -2,6 +2,7 @@ package com.sweet.nowbar.xposed
 
 import android.content.Context
 import android.content.Intent
+import android.content.res.ColorStateList
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.graphics.Color
@@ -28,6 +29,7 @@ import android.view.animation.OvershootInterpolator
 import android.widget.FrameLayout
 import android.widget.ImageView
 import android.widget.LinearLayout
+import android.widget.ProgressBar
 import android.widget.TextView
 import com.sweet.nowbar.model.NowBarActions
 import com.sweet.nowbar.model.NowBarCard
@@ -143,7 +145,34 @@ class NowBarPillView(context: Context) : FrameLayout(context) {
         orientation = LinearLayout.VERTICAL
         gravity = Gravity.CENTER
         visibility = View.GONE
-        setPadding(0, dp(12), 0, dp(4))
+        setPadding(0, dp(10), 0, dp(4))
+    }
+
+    private val expandedInfoText = TextView(context).apply {
+        setTextColor(Color.parseColor("#CCFFFFFF"))
+        setTextSize(TypedValue.COMPLEX_UNIT_SP, 11.5f)
+        gravity = Gravity.CENTER
+        setPadding(0, 0, 0, dp(8))
+        visibility = View.GONE
+    }
+
+    private val mediaProgressBar = ProgressBar(context, null, android.R.attr.progressBarStyleHorizontal).apply {
+        max = 1000
+        progressTintList = ColorStateList.valueOf(Color.parseColor("#30D158"))
+        progressBackgroundTintList = ColorStateList.valueOf(Color.parseColor("#33FFFFFF"))
+    }
+
+    private val mediaTimeText = TextView(context).apply {
+        setTextColor(Color.parseColor("#B3FFFFFF"))
+        setTextSize(TypedValue.COMPLEX_UNIT_SP, 10.5f)
+        setPadding(dp(8), 0, 0, 0)
+    }
+
+    private val mediaProgressRow = LinearLayout(context).apply {
+        orientation = LinearLayout.HORIZONTAL
+        gravity = Gravity.CENTER_VERTICAL
+        visibility = View.GONE
+        setPadding(dp(4), 0, dp(4), dp(10))
     }
 
     private val controlsRow = LinearLayout(context).apply {
@@ -210,6 +239,14 @@ class NowBarPillView(context: Context) : FrameLayout(context) {
         compactRow.addView(quickPlayBtn, playLp)
         compactRow.addView(dotsIndicator)
 
+        mediaProgressRow.addView(
+            mediaProgressBar,
+            LinearLayout.LayoutParams(0, dp(4), 1f)
+        )
+        mediaProgressRow.addView(mediaTimeText)
+
+        expandedSection.addView(expandedInfoText)
+        expandedSection.addView(mediaProgressRow)
         expandedSection.addView(controlsRow)
 
         container.addView(compactRow)
@@ -278,6 +315,12 @@ class NowBarPillView(context: Context) : FrameLayout(context) {
     fun setAllowedVisible(allowed: Boolean) {
         allowedVisible = allowed
         render()
+    }
+
+    fun setPillScale(scale: Float) {
+        val s = scale.coerceIn(0.75f, 1.35f)
+        scaleX = s
+        scaleY = s
     }
 
     fun collapse() {
@@ -393,6 +436,15 @@ class NowBarPillView(context: Context) : FrameLayout(context) {
                 waveformView.setPlaying(card.isPlaying)
                 quickPlayBtn.setImageDrawable(if (card.isPlaying) NowBarIcons.pause() else NowBarIcons.play())
                 quickPlayBtn.visibility = if (isExpanded) View.GONE else View.VISIBLE
+                expandedInfoText.visibility = View.GONE
+                if (card.durationMs > 0L) {
+                    val ratio = ((card.positionMs.toDouble() / card.durationMs.toDouble()) * 1000.0).toInt().coerceIn(0, 1000)
+                    mediaProgressBar.progress = ratio
+                    mediaTimeText.text = "${formatMs(card.positionMs)} / ${formatMs(card.durationMs)}"
+                    mediaProgressRow.visibility = View.VISIBLE
+                } else {
+                    mediaProgressRow.visibility = View.GONE
+                }
                 buildMediaControls(card)
             }
 
@@ -403,7 +455,9 @@ class NowBarPillView(context: Context) : FrameLayout(context) {
                 waveformView.setPlaying(false)
                 waveformView.visibility = View.GONE
                 quickPlayBtn.visibility = View.GONE
-                container.background = createPillBackground(isExpanded, Color.parseColor("#E6241B12"))
+                expandedInfoText.visibility = View.GONE
+                mediaProgressRow.visibility = View.GONE
+                container.background = createPillBackground(isExpanded, Color.parseColor("#F5241B12"))
                 compactTitle.text = card.remainingText.ifBlank { "00:00" }
                 compactSub.text = card.label.ifBlank { "Timer" }
                 compactSub.visibility = View.VISIBLE
@@ -417,12 +471,24 @@ class NowBarPillView(context: Context) : FrameLayout(context) {
                 waveformView.setPlaying(false)
                 waveformView.visibility = View.GONE
                 quickPlayBtn.visibility = View.GONE
+                mediaProgressRow.visibility = View.GONE
                 val radius = dp(if (isExpanded) 26 else 32).toFloat()
                 container.background = createChargingProgressBackground(card.level, radius)
-                val wattSuffix = if (card.wattText.isNotBlank()) " · ${card.wattText}" else ""
+                val compactMetrics = listOf(card.wattText, card.timeLeftText).filter { it.isNotBlank() }.joinToString(" · ")
                 compactTitle.text = "${card.level}% ${card.statusText}"
-                compactSub.text = if (wattSuffix.isNotBlank()) wattSuffix.trimStart(' ', '·') else "Battery"
+                compactSub.text = compactMetrics.ifBlank { "Battery" }
                 compactSub.visibility = View.VISIBLE
+
+                val fullDetails = listOfNotNull(
+                    card.wattText.takeIf { it.isNotBlank() }?.let { "⚡ $it" },
+                    card.voltageText.takeIf { it.isNotBlank() }?.let { "🔌 $it" },
+                    card.currentMaText.takeIf { it.isNotBlank() },
+                    card.tempText.takeIf { it.isNotBlank() }?.let { "🌡 $it" },
+                    card.timeLeftText.takeIf { it.isNotBlank() }
+                ).joinToString("  •  ")
+                expandedInfoText.text = fullDetails
+                expandedInfoText.visibility = if (fullDetails.isNotBlank()) View.VISIBLE else View.GONE
+
                 controlsRow.removeAllViews()
                 if (!wasChargingActive) {
                     wasChargingActive = true
@@ -597,6 +663,14 @@ class NowBarPillView(context: Context) : FrameLayout(context) {
             }
             clipToOutline = true
         }
+    }
+
+    private fun formatMs(ms: Long): String {
+        if (ms <= 0L) return "00:00"
+        val totalSeconds = ms / 1000L
+        val minutes = totalSeconds / 60L
+        val seconds = totalSeconds % 60L
+        return String.format(java.util.Locale.US, "%02d:%02d", minutes, seconds)
     }
 
     private fun dp(value: Int): Int {
