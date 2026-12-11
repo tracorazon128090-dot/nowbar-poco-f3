@@ -115,6 +115,20 @@ class NowBarNotificationListener : NotificationListenerService() {
                 )
                 putExtra(NowBarActions.EXTRA_IS_PLAYING, state == PlaybackState.STATE_PLAYING)
                 putExtra(NowBarActions.EXTRA_PACKAGE, controller.packageName)
+
+                // Extract and compress album art to 96x96 JPEG
+                val artBytes: ByteArray? = runCatching {
+                    val bitmap = meta?.getBitmap(MediaMetadata.METADATA_KEY_ALBUM_ART)
+                        ?: meta?.getBitmap(MediaMetadata.METADATA_KEY_ART)
+                    bitmap?.let { b ->
+                        val resized = android.graphics.Bitmap.createScaledBitmap(b, 96, 96, true)
+                        val stream = java.io.ByteArrayOutputStream()
+                        resized.compress(android.graphics.Bitmap.CompressFormat.JPEG, 75, stream)
+                        stream.toByteArray()
+                    }
+                }.getOrNull()
+
+                artBytes?.let { intent.putExtra(NowBarActions.EXTRA_ART_BYTES, it) }
             }
         }
         sendBroadcast(intent)

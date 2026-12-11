@@ -6,6 +6,8 @@ import android.content.Intent
 import android.os.Bundle
 import android.provider.Settings
 import android.widget.LinearLayout
+import android.widget.ScrollView
+import android.widget.SeekBar
 import android.widget.TextView
 import androidx.appcompat.app.AppCompatActivity
 import com.google.android.material.button.MaterialButton
@@ -25,19 +27,19 @@ class MainActivity : AppCompatActivity() {
 
         val root = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            setPadding(dp(24), dp(48), dp(24), dp(24))
+            setPadding(dp(24), dp(42), dp(24), dp(24))
         }
 
         val title = TextView(this).apply {
-            text = "NowBar — Poco F3 (Infinity X)"
+            text = "NowBar — Poco F3 (One UI 7)"
             textSize = 22f
             setPadding(0, 0, 0, dp(8))
         }
 
         val subtitle = TextView(this).apply {
-            text = "تأكد من تفعيل الموديول في LSPosed على نطاق SystemUI ثم أعد تشغيل SystemUI."
+            text = "فعّل الموديول في LSPosed على نطاق SystemUI ثم أعد تشغيل SystemUI."
             textSize = 14f
-            setPadding(0, 0, 0, dp(24))
+            setPadding(0, 0, 0, dp(20))
         }
 
         val enableSwitch = MaterialSwitch(this).apply {
@@ -52,11 +54,65 @@ class MainActivity : AppCompatActivity() {
         val homeSwitch = MaterialSwitch(this).apply {
             text = "إظهار الشريط في الشاشة الرئيسية والتطبيقات"
             isChecked = prefs.getBoolean("show_on_home", true)
-            setPadding(0, dp(12), 0, dp(20))
+            setPadding(0, dp(10), 0, dp(10))
             setOnCheckedChangeListener { _, isChecked ->
                 prefs.edit().putBoolean("show_on_home", isChecked).apply()
                 pushSettings()
             }
+        }
+
+        val homeTopSwitch = MaterialSwitch(this).apply {
+            text = "وضع الشريط أعلى الشاشة الرئيسية (أسلوب One UI 7)"
+            isChecked = prefs.getBoolean("home_top", true)
+            setPadding(0, 0, 0, dp(18))
+            setOnCheckedChangeListener { _, isChecked ->
+                prefs.edit().putBoolean("home_top", isChecked).apply()
+                pushSettings()
+            }
+        }
+
+        val lockYLabel = TextView(this).apply {
+            val v = prefs.getInt("lock_y", 140)
+            text = "ارتفاع شاشة القفل (من الأسفل): $v px"
+            textSize = 14f
+        }
+        val lockYSeek = SeekBar(this).apply {
+            max = 500
+            progress = prefs.getInt("lock_y", 140)
+            setPadding(0, dp(6), 0, dp(16))
+            setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
+                override fun onProgressChanged(sb: SeekBar?, p: Int, fromUser: Boolean) {
+                    lockYLabel.text = "ارتفاع شاشة القفل (من الأسفل): $p px"
+                    if (fromUser) {
+                        prefs.edit().putInt("lock_y", p).apply()
+                        pushSettings()
+                    }
+                }
+                override fun onStartTrackingTouch(sb: SeekBar?) {}
+                override fun onStopTrackingTouch(sb: SeekBar?) {}
+            })
+        }
+
+        val homeYLabel = TextView(this).apply {
+            val v = prefs.getInt("home_y", 80)
+            text = "إزاحة الشاشة الرئيسية: $v px"
+            textSize = 14f
+        }
+        val homeYSeek = SeekBar(this).apply {
+            max = 400
+            progress = prefs.getInt("home_y", 80)
+            setPadding(0, dp(6), 0, dp(20))
+            setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
+                override fun onProgressChanged(sb: SeekBar?, p: Int, fromUser: Boolean) {
+                    homeYLabel.text = "إزاحة الشاشة الرئيسية: $p px"
+                    if (fromUser) {
+                        prefs.edit().putInt("home_y", p).apply()
+                        pushSettings()
+                    }
+                }
+                override fun onStartTrackingTouch(sb: SeekBar?) {}
+                override fun onStopTrackingTouch(sb: SeekBar?) {}
+            })
         }
 
         notifStatusView = TextView(this).apply {
@@ -74,9 +130,10 @@ class MainActivity : AppCompatActivity() {
         val testBtn = MaterialButton(this).apply {
             text = "تجربة عرض Now Bar الآن"
             setOnClickListener {
+                pushSettings()
                 sendBroadcast(Intent(NowBarActions.ACTION_MEDIA_UPDATE).apply {
                     putExtra(NowBarActions.EXTRA_ACTIVE, true)
-                    putExtra(NowBarActions.EXTRA_TITLE, "NowBar Test Track")
+                    putExtra(NowBarActions.EXTRA_TITLE, "NowBar One UI 7 Test")
                     putExtra(NowBarActions.EXTRA_ARTIST, "Poco F3 · Infinity X 4.1")
                     putExtra(NowBarActions.EXTRA_IS_PLAYING, true)
                     putExtra(NowBarActions.EXTRA_PACKAGE, packageName)
@@ -88,11 +145,16 @@ class MainActivity : AppCompatActivity() {
         root.addView(subtitle)
         root.addView(enableSwitch)
         root.addView(homeSwitch)
+        root.addView(homeTopSwitch)
+        root.addView(lockYLabel)
+        root.addView(lockYSeek)
+        root.addView(homeYLabel)
+        root.addView(homeYSeek)
         root.addView(notifStatusView)
         root.addView(grantNotifBtn)
         root.addView(testBtn)
 
-        setContentView(root)
+        setContentView(ScrollView(this).apply { addView(root) })
     }
 
     override fun onResume() {
@@ -109,6 +171,9 @@ class MainActivity : AppCompatActivity() {
         sendBroadcast(Intent(NowBarActions.ACTION_SETTINGS_CHANGED).apply {
             putExtra(NowBarActions.EXTRA_ENABLED, prefs.getBoolean("enabled", true))
             putExtra(NowBarActions.EXTRA_SHOW_ON_HOME, prefs.getBoolean("show_on_home", true))
+            putExtra(NowBarActions.EXTRA_LOCK_Y, prefs.getInt("lock_y", 140))
+            putExtra(NowBarActions.EXTRA_HOME_Y, prefs.getInt("home_y", 80))
+            putExtra(NowBarActions.EXTRA_HOME_TOP, prefs.getBoolean("home_top", true))
         })
     }
 

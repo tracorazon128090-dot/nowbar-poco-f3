@@ -5,7 +5,8 @@ sealed class NowBarCard(val id: String) {
         val title: String,
         val artist: String,
         val isPlaying: Boolean,
-        val packageName: String
+        val packageName: String,
+        val artBytes: ByteArray? = null
     ) : NowBarCard("media")
 
     data class Timer(
@@ -19,7 +20,8 @@ sealed class NowBarCard(val id: String) {
         val level: Int,
         val isCharging: Boolean,
         val isFastCharging: Boolean,
-        val statusText: String
+        val statusText: String,
+        val wattText: String = ""
     ) : NowBarCard("charging")
 }
 
@@ -34,9 +36,14 @@ object NowBarActions {
     const val EXTRA_IS_PLAYING = "is_playing"
     const val EXTRA_PACKAGE = "package_name"
     const val EXTRA_ACTIVE = "active"
+    const val EXTRA_ART_BYTES = "art_bytes"
+    const val EXTRA_WATT = "watt_text"
     const val EXTRA_LABEL = "label"
     const val EXTRA_REMAINING = "remaining"
     const val EXTRA_CMD = "cmd"
     const val EXTRA_ENABLED = "enabled"
     const val EXTRA_SHOW_ON_HOME = "show_on_home"
+    const val EXTRA_LOCK_Y = "lock_y"
+    const val EXTRA_HOME_Y = "home_y"
+    const val EXTRA_HOME_TOP = "home_top"
 }

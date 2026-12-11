@@ -19,14 +19,19 @@ import de.robv.android.xposed.XC_MethodHook
 import de.robv.android.xposed.XposedBridge
 import de.robv.android.xposed.XposedHelpers
 import de.robv.android.xposed.callbacks.XC_LoadPackage
+import kotlin.math.abs
 
 class NowBarModule : IXposedHookLoadPackage {
 
     private var pillView: NowBarPillView? = null
     private var windowManager: WindowManager? = null
+    private var windowParams: WindowManager.LayoutParams? = null
     private var isKeyguardShowing = false
     private var moduleEnabled = true
     private var showOnHome = true
+    private var lockY = 140
+    private var homeY = 80
+    private var homeTop = true
 
     override fun handleLoadPackage(lpparam: XC_LoadPackage.LoadPackageParam) {
         if (lpparam.packageName != "com.android.systemui") return
@@ -114,7 +119,9 @@ class NowBarModule : IXposedHookLoadPackage {
 
             wm.addView(view, lp)
             windowManager = wm
+            windowParams = lp
             pillView = view
+            applyWindowPosition()
             registerReceivers(context)
             XposedBridge.log("NowBar: Overlay attached cleanly")
         } catch (t: Throwable) {
@@ -147,8 +154,24 @@ class NowBarModule : IXposedHookLoadPackage {
                         val pct = (level * 100) / scale
                         val plugged = intent.getIntExtra(BatteryManager.EXTRA_PLUGGED, 0)
                         val isFast = plugged == BatteryManager.BATTERY_PLUGGED_AC
+                        
+                        // Calculate approximate wattage from BatteryManager current (uA) and voltage (mV)
+                        val wattText = runCatching {
+                            val bm = ctx.getSystemService(Context.BATTERY_SERVICE) as BatteryManager
+                            val currentUa = abs(bm.getIntProperty(BatteryManager.BATTERY_PROPERTY_CURRENT_NOW))
+                            val voltageMv = intent.getIntExtra(BatteryManager.EXTRA_VOLTAGE, 0)
+                            if (currentUa > 0 && voltageMv > 0) {
+                                val watts = (currentUa / 1_000_000.0) * (voltageMv / 1_000.0)
+                                String.format(java.util.Locale.US, "%.1fW", watts)
+                            } else {
+                                ""
+                            }
+                        }.getOrDefault("")
+                        
                         val text = if (pct >= 100) "Full" else if (isFast) "Turbo" else "Charging"
-                        view.updateCard(NowBarCard.Charging(pct, true, isFast, text))
+                        view.updateCard(
+                            NowBarCard.Charging(pct, true, isFast, text, wattText)
+                        )
                     }
 
                     NowBarActions.ACTION_MEDIA_UPDATE -> {
@@ -162,7 +185,8 @@ class NowBarModule : IXposedHookLoadPackage {
                                 title = intent.getStringExtra(NowBarActions.EXTRA_TITLE) ?: "",
                                 artist = intent.getStringExtra(NowBarActions.EXTRA_ARTIST) ?: "",
                                 isPlaying = intent.getBooleanExtra(NowBarActions.EXTRA_IS_PLAYING, false),
-                                packageName = intent.getStringExtra(NowBarActions.EXTRA_PACKAGE) ?: ""
+                                packageName = intent.getStringExtra(NowBarActions.EXTRA_PACKAGE) ?: "",
+                                artBytes = intent.getByteArrayExtra(NowBarActions.EXTRA_ART_BYTES)
                             )
                         )
                     }
@@ -186,6 +210,10 @@ class NowBarModule : IXposedHookLoadPackage {
                     NowBarActions.ACTION_SETTINGS_CHANGED -> {
                         moduleEnabled = intent.getBooleanExtra(NowBarActions.EXTRA_ENABLED, true)
                         showOnHome = intent.getBooleanExtra(NowBarActions.EXTRA_SHOW_ON_HOME, true)
+                        lockY = intent.getIntExtra(NowBarActions.EXTRA_LOCK_Y, lockY)
+                        homeY = intent.getIntExtra(NowBarActions.EXTRA_HOME_Y, homeY)
+                        homeTop = intent.getBooleanExtra(NowBarActions.EXTRA_HOME_TOP, homeTop)
+                        applyWindowPosition()
                         updateVisibility()
                     }
                 }
@@ -199,9 +227,30 @@ class NowBarModule : IXposedHookLoadPackage {
         }
     }
 
+    private fun applyWindowPosition() {
+        val wm = windowManager ?: return
+        val view = pillView ?: return
+        val lp = windowParams ?: return
+        runCatching {
+            if (isKeyguardShowing) {
+                lp.gravity = Gravity.BOTTOM or Gravity.CENTER_HORIZONTAL
+                lp.y = lockY
+            } else {
+                lp.gravity = if (homeTop) {
+                    Gravity.TOP or Gravity.CENTER_HORIZONTAL
+                } else {
+                    Gravity.BOTTOM or Gravity.CENTER_HORIZONTAL
+                }
+                lp.y = homeY
+            }
+            wm.updateViewLayout(view, lp)
+        }
+    }
+
     private fun updateVisibility() {
         val view = pillView ?: return
         val shouldShow = moduleEnabled && (isKeyguardShowing || showOnHome)
+        applyWindowPosition()
         view.setAllowedVisible(shouldShow)
         if (!isKeyguardShowing) {
             view.collapse()
