@@ -253,11 +253,13 @@ class NowBarModule : IXposedHookLoadPackage {
             windowManager = wm
             windowParams = lp
             pillView = view
+            val km = context.getSystemService(Context.KEYGUARD_SERVICE) as? KeyguardManager
+            isKeyguardShowing = km?.isKeyguardLocked ?: false
             applyWindowPosition()
             registerDisplayListener(context)
             registerReceivers(context)
             updateVisibility()
-            XposedBridge.log("NowBar: Overlay attached cleanly")
+            XposedBridge.log("NowBar: Overlay attached cleanly (locked=$isKeyguardShowing)")
         } catch (t: Throwable) {
             XposedBridge.log("NowBar: Overlay attach error: ${t.message}")
         }
@@ -491,7 +493,9 @@ class NowBarModule : IXposedHookLoadPackage {
         if (pm?.isInteractive == false) return false
         val dm = context.getSystemService(Context.DISPLAY_SERVICE) as? DisplayManager
         val state = dm?.getDisplay(Display.DEFAULT_DISPLAY)?.state ?: Display.STATE_ON
-        return state == Display.STATE_ON
+        return state != Display.STATE_OFF &&
+            state != Display.STATE_DOZE &&
+            state != Display.STATE_DOZE_SUSPEND
     }
 
     private fun resolveLauncherPackage(context: Context): String? {
@@ -529,9 +533,15 @@ class NowBarModule : IXposedHookLoadPackage {
     private fun updateVisibility() {
         val view = pillView ?: return
         val ctx = systemContext ?: view.context
+        val km = ctx.getSystemService(Context.KEYGUARD_SERVICE) as? KeyguardManager
+        if (km != null) {
+            isKeyguardShowing = km.isKeyguardLocked
+        }
         val isLandscape = view.resources.configuration.orientation == Configuration.ORIENTATION_LANDSCAPE
         val displayOn = isDisplayInteractiveAndOn(ctx)
-        val isAodOrOff = !displayOn || isDozing || dozeAmount > 0.15f
+        val dm = ctx.getSystemService(Context.DISPLAY_SERVICE) as? DisplayManager
+        val dispState = dm?.getDisplay(Display.DEFAULT_DISPLAY)?.state ?: Display.STATE_ON
+        val isAodOrOff = !displayOn || ((isDozing || dozeAmount > 0.5f) && dispState != Display.STATE_ON)
 
         val isRealLockScreen = isKeyguardShowing && !isAodOrOff && !isKeyguardOccluded && statusBarState != 2
         val isSmartUnlocked = !isKeyguardShowing && !isAodOrOff && showOnHome &&
