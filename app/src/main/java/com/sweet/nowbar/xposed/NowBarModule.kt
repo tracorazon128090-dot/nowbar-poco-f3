@@ -349,6 +349,7 @@ class NowBarModule : IXposedHookLoadPackage {
             ).apply {
                 gravity = Gravity.BOTTOM or Gravity.CENTER_HORIZONTAL
                 y = 140
+                layoutInDisplayCutoutMode = WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_ALWAYS
             }
 
             wm.addView(view, lp)
@@ -610,15 +611,22 @@ class NowBarModule : IXposedHookLoadPackage {
         if (isReplyFocusActive) return
         runCatching {
             if (isKeyguardShowing) {
+                lp.flags = lp.flags and WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS.inv()
                 lp.gravity = Gravity.BOTTOM or Gravity.CENTER_HORIZONTAL
                 lp.x = lockX
                 lp.y = lockY
             } else if (statusBarPill) {
                 val density = view.resources.displayMetrics.density
+                lp.flags = if (isCardExpanded) {
+                    lp.flags and WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS.inv()
+                } else {
+                    lp.flags or WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS
+                }
                 lp.gravity = Gravity.TOP or Gravity.CENTER_HORIZONTAL
                 lp.x = 0
-                lp.y = if (isCardExpanded) (40 * density).toInt() else (4 * density).toInt()
+                lp.y = if (isCardExpanded) (8 * density).toInt() else (6 * density).toInt()
             } else {
+                lp.flags = lp.flags and WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS.inv()
                 lp.gravity = if (homeTop) {
                     Gravity.TOP or Gravity.CENTER_HORIZONTAL
                 } else {
