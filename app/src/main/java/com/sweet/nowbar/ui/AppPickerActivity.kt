@@ -251,18 +251,19 @@ class AppPickerActivity : AppCompatActivity() {
             }
 
             val iconView = row.findViewWithTag<ImageView>("icon")
+            iconView.contentDescription = entry.packageName
             val cached = iconCache[entry.packageName]
             if (cached != null) {
                 iconView.setImageDrawable(cached.constantState?.newDrawable(resources)?.mutate() ?: cached)
             } else {
                 iconView.setImageResource(android.R.drawable.sym_def_app_icon)
-                iconView.setTag(android.R.id.icon, entry.packageName)
+                iconView.contentDescription = entry.packageName
                 iconExecutor.execute {
                     val d = runCatching { packageManager.getApplicationIcon(entry.packageName) }.getOrNull()
                     if (d != null) {
                         iconCache[entry.packageName] = d
                         iconView.post {
-                            if (iconView.getTag(android.R.id.icon) == entry.packageName) {
+                            if (iconView.contentDescription == entry.packageName) {
                                 runCatching {
                                     iconView.setImageDrawable(d.constantState?.newDrawable(resources)?.mutate() ?: d)
                                 }
