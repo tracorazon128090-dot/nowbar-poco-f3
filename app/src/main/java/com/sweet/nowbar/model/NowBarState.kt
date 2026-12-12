@@ -156,4 +156,6 @@ object NowBarActions {
     const val EXTRA_FACEID_HIDE_DS = "faceid_hide_ds"
     const val EXTRA_HIDE_FACE_TEXT = "hide_face_text"
     const val EXTRA_FACEID_HAPTICS = "faceid_haptics"
+    const val EXTRA_USE_MONET_ACCENT = "use_monet_accent"
+    const val EXTRA_SYNC_ROM_PRIVACY = "sync_rom_privacy"
 }

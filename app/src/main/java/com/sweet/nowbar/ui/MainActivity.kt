@@ -186,9 +186,9 @@ class MainActivity : AppCompatActivity() {
             })
         }
 
-        val themeNames = arrayOf("داكن معتم", "زجاجي شفاف", "ملون خفيف")
+        val themeNames = arrayOf("داكن معتم", "زجاجي شفاف", "ملون خفيف", "تلقائي مع الروم")
         val themeBtn = MaterialButton(this).apply {
-            val curTheme = prefs.getInt("pill_theme", 0).coerceIn(0, 2)
+            val curTheme = prefs.getInt("pill_theme", 0).coerceIn(0, 3)
             text = "نمط الكبسولة: ${themeNames[curTheme]}"
             setOnClickListener {
                 val next = (prefs.getInt("pill_theme", 0) + 1) % themeNames.size
@@ -467,6 +467,8 @@ class MainActivity : AppCompatActivity() {
 
         val showAsNotchSwitch = makeSwitch("Show as Notch (ملتصق بالحافة العلوية)", "show_as_notch", false)
         val autoColorSwitch = makeSwitch("تلوين تلقائي من أيقونة التطبيق (Auto Color)", "auto_color", true)
+        val monetAccentSwitch = makeSwitch("مزامنة لون الروم (Material You / Monet)", "use_monet_accent", false)
+        val syncRomPrivacySwitch = makeSwitch("مزامنة خصوصية شاشة القفل مع إعدادات الروم", "sync_rom_privacy", true)
         val quickAnimSwitch = makeSwitch("أنيميشن سريع (Quick Animations)", "quick_anim", false)
         val autoExpandSwitch = makeSwitch("توسيع تلقائي للإشعار الجديد (Auto Expand)", "auto_expand", false)
         val hideInFgSwitch = makeSwitch("إخفاء داخل التطبيق نفسه (Hide in Foreground)", "hide_in_fg", false)
@@ -511,6 +513,8 @@ class MainActivity : AppCompatActivity() {
         tabAppearance.addView(makeSection("المظهر والأنيميشن"))
         tabAppearance.addView(themeBtn)
         tabAppearance.addView(autoColorSwitch)
+        tabAppearance.addView(monetAccentSwitch)
+        tabAppearance.addView(syncRomPrivacySwitch)
         tabAppearance.addView(quickAnimSwitch)
         makeIntSlider(tabAppearance, "أقصى عدد سطور للنص", "max_text_lines", 2, 8, 3, " سطور")
         tabAppearance.addView(makeSection("الذكاء وقواعد التجاهل"))
@@ -643,6 +647,8 @@ class MainActivity : AppCompatActivity() {
             putExtra(NowBarActions.EXTRA_FACEID_HIDE_DS, prefs.getInt("faceid_hide_ds", 12))
             putExtra(NowBarActions.EXTRA_HIDE_FACE_TEXT, prefs.getBoolean("hide_face_text", false))
             putExtra(NowBarActions.EXTRA_FACEID_HAPTICS, prefs.getBoolean("faceid_haptics", true))
+            putExtra(NowBarActions.EXTRA_USE_MONET_ACCENT, prefs.getBoolean("use_monet_accent", false))
+            putExtra(NowBarActions.EXTRA_SYNC_ROM_PRIVACY, prefs.getBoolean("sync_rom_privacy", true))
             val hideLockApps = prefs.getStringSet("hide_lock_apps", emptySet()) ?: emptySet()
             putStringArrayListExtra(NowBarActions.EXTRA_HIDE_LOCK_APPS, ArrayList(hideLockApps))
         })

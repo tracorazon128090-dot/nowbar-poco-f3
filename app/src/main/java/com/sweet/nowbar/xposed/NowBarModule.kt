@@ -61,6 +61,9 @@ class NowBarModule : IXposedHookLoadPackage {
     private var faceIdHideDs = 12 // deciseconds: 12 = 1.2s
     private var hideFaceText = false
     private var faceIdHaptics = true
+    private var useMonetAccent = false
+    private var syncRomPrivacy = true
+    private var isPowerSave = false
     private var lastFaceEvent = "none"
     private var miniSizeMode = 1
     private var smartPopUntilMs = 0L
@@ -138,7 +141,7 @@ class NowBarModule : IXposedHookLoadPackage {
                 val locked = (km?.isDeviceLocked ?: false) && !canSkipBouncer
                 view.setPrivacyLocked(hideLockContent && locked)
                 if (locked) {
-                    mainHandler.postDelayed(this, 160L)
+                    mainHandler.postDelayed(this, if (isPowerSave) 500L else 160L)
                 }
             }
         }
@@ -761,6 +764,8 @@ class NowBarModule : IXposedHookLoadPackage {
             faceIdHideDs = prefs.getInt("faceid_hide_ds", 12).coerceIn(5, 30)
             hideFaceText = prefs.getBoolean("hide_face_text", false)
             faceIdHaptics = prefs.getBoolean("faceid_haptics", true)
+            useMonetAccent = prefs.getBoolean("use_monet_accent", false)
+            syncRomPrivacy = prefs.getBoolean("sync_rom_privacy", true)
             lockIconMode = prefs.getInt("lock_icon_mode", 0)
             smartPrivacyEnabled = prefs.getBoolean("smart_privacy", false)
             AxDynamicBarHooks.hideNativeLockIcon = prefs.getBoolean("hide_native_lock", false)
@@ -942,6 +947,8 @@ class NowBarModule : IXposedHookLoadPackage {
             view.setLockIconMode(lockIconMode)
             view.setMiniSizeMode(miniSizeMode)
             view.setAutoCollapseDelayMs(collapseDelaySec * 1000L)
+            view.setUseMonetAccent(useMonetAccent)
+            syncRomRuntimeState(context, view)
             view.setSmartPrivacy(smartPrivacyEnabled, hideLockApps)
             view.setAppearancePrefs(edgeRounding, maxWidthPct, maxTextLines, showAsNotch, quickAnim, autoColor)
             attachCameraLockOverlay(context, wm)
@@ -966,6 +973,7 @@ class NowBarModule : IXposedHookLoadPackage {
             addAction(Intent.ACTION_SCREEN_OFF)
             addAction(Intent.ACTION_USER_PRESENT)
             addAction(Intent.ACTION_CONFIGURATION_CHANGED)
+            addAction(PowerManager.ACTION_POWER_SAVE_MODE_CHANGED)
             addAction(AudioManager.RINGER_MODE_CHANGED_ACTION)
             addAction(Intent.ACTION_HEADSET_PLUG)
             addAction(Intent.ACTION_BATTERY_LOW)
@@ -1009,7 +1017,9 @@ class NowBarModule : IXposedHookLoadPackage {
                         updateVisibility()
                     }
 
-                    Intent.ACTION_CONFIGURATION_CHANGED -> {
+                    Intent.ACTION_CONFIGURATION_CHANGED,
+                    PowerManager.ACTION_POWER_SAVE_MODE_CHANGED -> {
+                        syncRomRuntimeState(ctx, view)
                         updateVisibility()
                     }
 
@@ -1281,6 +1291,8 @@ class NowBarModule : IXposedHookLoadPackage {
                         faceIdHideDs = intent.getIntExtra(NowBarActions.EXTRA_FACEID_HIDE_DS, faceIdHideDs).coerceIn(5, 30)
                         hideFaceText = intent.getBooleanExtra(NowBarActions.EXTRA_HIDE_FACE_TEXT, hideFaceText)
                         faceIdHaptics = intent.getBooleanExtra(NowBarActions.EXTRA_FACEID_HAPTICS, faceIdHaptics)
+                        useMonetAccent = intent.getBooleanExtra(NowBarActions.EXTRA_USE_MONET_ACCENT, useMonetAccent)
+                        syncRomPrivacy = intent.getBooleanExtra(NowBarActions.EXTRA_SYNC_ROM_PRIVACY, syncRomPrivacy)
                         lockIconMode = intent.getIntExtra(NowBarActions.EXTRA_LOCK_ICON_MODE, lockIconMode).coerceIn(0, 2)
                         smartPrivacyEnabled = intent.getBooleanExtra(NowBarActions.EXTRA_SMART_PRIVACY, smartPrivacyEnabled)
                         AxDynamicBarHooks.hideNativeLockIcon = intent.getBooleanExtra(NowBarActions.EXTRA_HIDE_NATIVE_LOCK, AxDynamicBarHooks.hideNativeLockIcon)
@@ -1321,6 +1333,8 @@ class NowBarModule : IXposedHookLoadPackage {
                             .putInt("faceid_hide_ds", faceIdHideDs)
                             .putBoolean("hide_face_text", hideFaceText)
                             .putBoolean("faceid_haptics", faceIdHaptics)
+                            .putBoolean("use_monet_accent", useMonetAccent)
+                            .putBoolean("sync_rom_privacy", syncRomPrivacy)
                             .putInt("lock_icon_mode", lockIconMode)
                             .putBoolean("smart_privacy", smartPrivacyEnabled)
                             .putBoolean("hide_native_lock", AxDynamicBarHooks.hideNativeLockIcon)
@@ -1336,6 +1350,8 @@ class NowBarModule : IXposedHookLoadPackage {
                         view.setLockIconMode(lockIconMode)
                         view.setMiniSizeMode(miniSizeMode)
                         view.setAutoCollapseDelayMs(collapseDelaySec * 1000L)
+                        view.setUseMonetAccent(useMonetAccent)
+                        syncRomRuntimeState(ctx, view)
                         view.setSmartPrivacy(smartPrivacyEnabled, hideLockApps)
                         view.setAppearancePrefs(edgeRounding, maxWidthPct, maxTextLines, showAsNotch, quickAnim, autoColor)
                         applyWindowPosition()
@@ -1491,6 +1507,20 @@ class NowBarModule : IXposedHookLoadPackage {
         }
     }
 
+    private fun syncRomRuntimeState(ctx: Context, view: NowBarPillView) {
+        val pm = ctx.getSystemService(Context.POWER_SERVICE) as? PowerManager
+        isPowerSave = pm?.isPowerSaveMode ?: false
+        view.setPowerSaveMode(isPowerSave)
+        val animScale = runCatching {
+            android.provider.Settings.Global.getFloat(
+                ctx.contentResolver,
+                android.provider.Settings.Global.ANIMATOR_DURATION_SCALE,
+                1.0f
+            )
+        }.getOrDefault(1.0f)
+        view.setRomAnimScale(animScale)
+    }
+
     private fun updateVisibility() {
         val view = pillView ?: return
         val ctx = systemContext ?: view.context
@@ -1507,7 +1537,10 @@ class NowBarModule : IXposedHookLoadPackage {
                 dispState == Display.STATE_DOZE || dispState == Display.STATE_DOZE_SUSPEND
             )
         val isAodOrOff = !displayOn || isAodScreen
-        val allowAodPeek = aodPeek && isAodScreen && !isBouncerShowing && view.getCardCount() > 0 && !temporarilyHidden
+        val romAodOn = runCatching {
+            android.provider.Settings.Secure.getInt(ctx.contentResolver, "doze_always_on", 1) == 1
+        }.getOrDefault(true)
+        val allowAodPeek = aodPeek && romAodOn && isAodScreen && !isBouncerShowing && view.getCardCount() > 0 && !temporarilyHidden
 
         val hiddenForFg = !isKeyguardShowing && isTopAppMatchingCard(ctx, view)
         val hiddenForLockApp = isKeyguardShowing && (view.getTopCardPackage()?.let { hideLockApps.contains(it) } == true)
@@ -1530,8 +1563,11 @@ class NowBarModule : IXposedHookLoadPackage {
         if (kscUnlocked) canSkipBouncer = true
         else if (!isKeyguardShowing) canSkipBouncer = false
 
+        val romHidesPrivate = syncRomPrivacy && runCatching {
+            android.provider.Settings.Secure.getInt(ctx.contentResolver, "lock_screen_allow_private_notifications", 1) == 0
+        }.getOrDefault(false)
         val deviceActuallyLocked = (km?.isDeviceLocked ?: false) && !canSkipBouncer
-        val privacyLocked = isKeyguardShowing && hideLockContent && deviceActuallyLocked
+        val privacyLocked = isKeyguardShowing && (hideLockContent || romHidesPrivate) && deviceActuallyLocked
         view.setPrivacyLocked(privacyLocked)
         updateCameraLockOverlay(isKeyguardShowing && deviceActuallyLocked, displayOn && !isAodScreen)
         mainHandler.removeCallbacks(lockPrivacyPollRunnable)

@@ -64,7 +64,10 @@ class NowBarPillView(context: Context) : FrameLayout(context) {
     private var miniMode = false
     private var miniSizeMode = 1 // 0 = slim (144dp), 1 = medium (168dp), 2 = full (216dp)
     private var isAodMode = false
-    private var pillTheme = 0
+    private var pillTheme = 0 // 0=dark, 1=glass, 2=tinted, 3=follow system
+    private var useMonetAccent = false
+    private var romAnimScale = 1.0f
+    private var isPowerSaveMode = false
     private var edgeRoundingPct = 100
     private var maxWidthPct = 100
     private var showAsNotch = false
@@ -546,11 +549,19 @@ class NowBarPillView(context: Context) : FrameLayout(context) {
     fun setAllowedVisible(allowed: Boolean) {
         if (allowedVisible == allowed) return
         allowedVisible = allowed
+        if (romAnimScale <= 0.05f || isPowerSaveMode) {
+            animate().cancel()
+            alpha = 1f
+            render()
+            return
+        }
+        val fadeOutMs = (130L * romAnimScale).toLong().coerceIn(40L, 260L)
+        val fadeInMs = (160L * romAnimScale).toLong().coerceIn(40L, 320L)
         if (!allowed) {
             animate().cancel()
             animate()
                 .alpha(0f)
-                .setDuration(130L)
+                .setDuration(fadeOutMs)
                 .withEndAction {
                     if (!allowedVisible) {
                         alpha = 1f
@@ -562,7 +573,7 @@ class NowBarPillView(context: Context) : FrameLayout(context) {
             animate().cancel()
             alpha = 0f
             render()
-            animate().alpha(1f).setDuration(160L).start()
+            animate().alpha(1f).setDuration(fadeInMs).start()
         }
     }
 
@@ -635,6 +646,48 @@ class NowBarPillView(context: Context) : FrameLayout(context) {
             pillTheme = theme
             render()
         }
+    }
+
+    fun setUseMonetAccent(enabled: Boolean) {
+        if (useMonetAccent != enabled) {
+            useMonetAccent = enabled
+            render()
+        }
+    }
+
+    fun setRomAnimScale(scale: Float) {
+        romAnimScale = scale.coerceIn(0f, 2f)
+    }
+
+    fun setPowerSaveMode(enabled: Boolean) {
+        if (isPowerSaveMode != enabled) {
+            isPowerSaveMode = enabled
+            if (enabled) waveformView.setPlaying(false)
+            render()
+        }
+    }
+
+    private fun isSystemLightTheme(): Boolean {
+        val mode = resources.configuration.uiMode and android.content.res.Configuration.UI_MODE_NIGHT_MASK
+        return mode != android.content.res.Configuration.UI_MODE_NIGHT_YES
+    }
+
+    private fun getEffectiveAccentColor(fallback: Int): Int {
+        if (!useMonetAccent) return fallback
+        if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.S) {
+            return runCatching {
+                context.getColor(android.R.color.system_accent1_500)
+            }.getOrDefault(fallback)
+        }
+        return fallback
+    }
+
+    override fun onConfigurationChanged(newConfig: android.content.res.Configuration?) {
+        super.onConfigurationChanged(newConfig)
+        if (newConfig != null) {
+            layoutDirection = newConfig.layoutDirection
+        }
+        render()
     }
 
     fun setAodMode(aod: Boolean) {
@@ -746,10 +799,12 @@ class NowBarPillView(context: Context) : FrameLayout(context) {
     private val oneUiInterpolator = PathInterpolator(0.22f, 1.0f, 0.36f, 1.0f)
 
     private fun buildMorphTransition(expanding: Boolean): TransitionSet {
-        // Stagger & timing matched to MorphIslandView tokens (stagger=45ms, shrink stiffer than grow)
-        val durBounds = if (quickAnim) (if (expanding) 165L else 120L) else (if (expanding) 300L else 220L)
-        val durFadeOut = if (quickAnim) 55L else 100L
-        val durFadeIn = if (quickAnim) 95L else 180L
+        // Stagger & timing matched to MorphIslandView tokens, scaled by ROM ANIMATOR_DURATION_SCALE
+        val scale = if (isPowerSaveMode) 0f else romAnimScale
+        val baseBounds = if (quickAnim) (if (expanding) 165L else 120L) else (if (expanding) 300L else 220L)
+        val durBounds = (baseBounds * scale).toLong().coerceAtLeast(0L)
+        val durFadeOut = ((if (quickAnim) 55L else 100L) * scale).toLong().coerceAtLeast(0L)
+        val durFadeIn = ((if (quickAnim) 95L else 180L) * scale).toLong().coerceAtLeast(0L)
         return TransitionSet().apply {
             ordering = TransitionSet.ORDERING_TOGETHER
             addTransition(ChangeBounds().apply {
@@ -760,7 +815,7 @@ class NowBarPillView(context: Context) : FrameLayout(context) {
                 duration = durFadeOut
             })
             addTransition(Fade(Fade.IN).apply {
-                startDelay = if (expanding) (if (quickAnim) 20L else 45L) else 15L
+                startDelay = if (scale <= 0.05f) 0L else if (expanding) (if (quickAnim) 20L else 45L) else 15L
                 duration = durFadeIn
             })
         }
@@ -996,7 +1051,8 @@ class NowBarPillView(context: Context) : FrameLayout(context) {
         container.minimumWidth = dp(if (isExpanded) expandedWidthDp else if (isSlimMini) miniWidthDp else 232)
         if (isSlimMini) {
             container.setPadding(dp(12), dp(5), dp(12), dp(5))
-            compactTitle.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12.5f)
+            // Use DIP-based text size inside miniMode so large ROM fontScale never collides with status bar icons
+            compactTitle.setTextSize(TypedValue.COMPLEX_UNIT_DIP, 12.5f)
             compactTitle.maxWidth = dp(miniMaxTextDp)
         } else {
             container.setPadding(dp(14), dp(8), dp(14), dp(8))
@@ -1004,6 +1060,10 @@ class NowBarPillView(context: Context) : FrameLayout(context) {
             compactTitle.maxWidth = dp(168)
             compactSub.maxWidth = dp(168)
         }
+        val followLight = pillTheme == 3 && isSystemLightTheme() && !isSlimMini
+        compactTitle.setTextColor(if (followLight) Color.parseColor("#14161D") else Color.WHITE)
+        compactSub.setTextColor(if (followLight) Color.parseColor("#B314161D") else Color.parseColor("#B3FFFFFF"))
+        expandedInfoText.setTextColor(if (followLight) Color.parseColor("#E614161D") else Color.parseColor("#E6FFFFFF"))
         val isSysEventTop = card is NowBarCard.SystemEvent
         stackPeek.visibility = if (!isExpanded && !isSlimMini && !isSysEventTop && cards.size > 1) View.VISIBLE else View.GONE
         dotsIndicator.text = if (!isSysEventTop && cards.size > 1) "${currentIndex + 1}/${cards.size}" else ""
@@ -1131,7 +1191,7 @@ class NowBarPillView(context: Context) : FrameLayout(context) {
                 compactSub.text = card.artist.ifBlank { card.packageName }
                 compactSub.visibility = View.VISIBLE
                 waveformView.visibility = View.VISIBLE
-                waveformView.setPlaying(card.isPlaying)
+                waveformView.setPlaying(card.isPlaying && !isPowerSaveMode)
                 quickPlayBtn.setImageDrawable(if (card.isPlaying) NowBarIcons.pause() else NowBarIcons.play())
                 quickPlayBtn.visibility = if (isExpanded) View.GONE else View.VISIBLE
                 expandedInfoText.visibility = View.GONE
@@ -1480,8 +1540,10 @@ class NowBarPillView(context: Context) : FrameLayout(context) {
 
     private fun createPillBackground(expanded: Boolean, color: Int): GradientDrawable {
         val isMiniNow = miniMode && !expanded
+        val followLight = pillTheme == 3 && isSystemLightTheme() && !isMiniNow
         val themedColor = when {
             isMiniNow && color == Color.parseColor("#FF14161D") -> Color.BLACK
+            followLight -> Color.parseColor("#F5F2F4F8")
             pillTheme == 1 -> (color and 0x00FFFFFF) or (0xBF shl 24)
             pillTheme == 2 -> if (color == Color.parseColor("#FF14161D")) Color.parseColor("#FF162136") else color
             else -> color
@@ -1495,9 +1557,9 @@ class NowBarPillView(context: Context) : FrameLayout(context) {
                 cornerRadius = baseRadius
             }
             if (glowColor != 0) {
-                setStroke(dp(2), glowColor)
+                setStroke(dp(2), getEffectiveAccentColor(glowColor))
             } else if (!isMiniNow) {
-                setStroke(dp(1), Color.parseColor("#38FFFFFF"))
+                setStroke(dp(1), Color.parseColor(if (followLight) "#22000000" else "#38FFFFFF"))
             }
         }
     }

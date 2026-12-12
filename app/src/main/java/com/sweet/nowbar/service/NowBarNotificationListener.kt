@@ -46,6 +46,27 @@ class NowBarNotificationListener : NotificationListenerService() {
     private val commandReceiver = object : BroadcastReceiver() {
         override fun onReceive(context: Context, intent: Intent) {
             when (intent.action) {
+                NotificationManager.ACTION_INTERRUPTION_FILTER_CHANGED -> {
+                    val ignoreDnd = getSharedPreferences("nowbar_prefs", Context.MODE_PRIVATE)
+                        .getBoolean("ignore_dnd", false)
+                    if (ignoreDnd) {
+                        val nm = getSystemService(Context.NOTIFICATION_SERVICE) as? NotificationManager
+                        val filter = nm?.currentInterruptionFilter ?: NotificationManager.INTERRUPTION_FILTER_ALL
+                        if (filter != NotificationManager.INTERRUPTION_FILTER_ALL) {
+                            val keys = activeNotifs.keys.filter { !activeCallKeys.contains(it) }
+                            for (k in keys) {
+                                lastLiveSigs.remove(k)
+                                sendBroadcast(Intent(NowBarActions.ACTION_LIVE_APP_UPDATE).apply {
+                                    putExtra(NowBarActions.EXTRA_ACTIVE, false)
+                                    putExtra(NowBarActions.EXTRA_NOTIF_KEY, k)
+                                })
+                            }
+                        } else {
+                            lastLiveSigs.clear()
+                            scanLiveAppNotifications()
+                        }
+                    }
+                }
                 NowBarActions.ACTION_ALLOWED_APPS_CHANGED -> scanLiveAppNotifications()
                 NowBarActions.ACTION_DISMISS_LIVE_APP -> {
                     val key = intent.getStringExtra(NowBarActions.EXTRA_NOTIF_KEY) ?: return
@@ -175,6 +196,7 @@ class NowBarNotificationListener : NotificationListenerService() {
             addAction(NowBarActions.ACTION_REPLY_LIVE_APP)
             addAction(NowBarActions.ACTION_MARK_READ_LIVE_APP)
             addAction(NowBarActions.ACTION_SNOOZE_APP)
+            addAction(NotificationManager.ACTION_INTERRUPTION_FILTER_CHANGED)
         }
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
             registerReceiver(commandReceiver, filter, Context.RECEIVER_EXPORTED)
