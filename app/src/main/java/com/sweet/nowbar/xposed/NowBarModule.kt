@@ -1632,19 +1632,11 @@ class NowBarModule : IXposedHookLoadPackage {
     private fun attachCameraLockOverlay(context: Context, wm: WindowManager) {
         if (cameraLockOverlay != null) return
         val density = context.resources.displayMetrics.density
-        val ringSizePx = ((faceIdSizeDp + 22) * density).toInt()
-        val ringView = View(context).apply {
-            background = android.graphics.drawable.GradientDrawable().apply {
-                shape = android.graphics.drawable.GradientDrawable.OVAL
-                setColor(android.graphics.Color.TRANSPARENT)
-                setStroke((2.8f * density).toInt().coerceAtLeast(2), android.graphics.Color.parseColor("#34D17A"))
-            }
-            alpha = 0f
-        }
         val iconView = AppleFaceIdView(context).apply {
-            viewWidthDp = (faceIdSizeDp * 3.8f).coerceAtLeast(84f)
+            viewWidthDp = (faceIdSizeDp * 3.6f).coerceIn(84f, 124f)
             pillColor = android.graphics.Color.BLACK
             accentColor = android.graphics.Color.parseColor("#34D17A")
+            compactSquareMode = false
             setState(AppleFaceIdView.State.LOCKED)
         }
         val statusLabel = android.widget.TextView(context).apply {
@@ -1666,18 +1658,16 @@ class NowBarModule : IXposedHookLoadPackage {
                 android.view.ViewGroup.LayoutParams.WRAP_CONTENT,
                 android.view.ViewGroup.LayoutParams.WRAP_CONTENT
             ).apply {
-                topMargin = (4 * density).toInt()
+                topMargin = (2 * density).toInt()
             })
         }
-        // Transparent outer wrapper holds the pulse ring + morphing AppleFaceIdView
         val root = android.widget.FrameLayout(context).apply {
             clipChildren = false
             clipToPadding = false
-            addView(ringView, android.widget.FrameLayout.LayoutParams(ringSizePx, ringSizePx, Gravity.CENTER))
             addView(stack, android.widget.FrameLayout.LayoutParams(
                 android.view.ViewGroup.LayoutParams.WRAP_CONTENT,
                 android.view.ViewGroup.LayoutParams.WRAP_CONTENT,
-                Gravity.CENTER
+                Gravity.CENTER_HORIZONTAL or Gravity.TOP
             ))
             visibility = View.GONE
         }
@@ -1701,7 +1691,7 @@ class NowBarModule : IXposedHookLoadPackage {
             cameraLockOverlay = root
             cameraLockIcon = iconView
             cameraStatusLabel = statusLabel
-            cameraRingView = ringView
+            cameraRingView = null
             cameraLockParams = lp
         }
     }
@@ -1709,16 +1699,10 @@ class NowBarModule : IXposedHookLoadPackage {
     private fun applyCameraOverlayAppearance() {
         val overlay = cameraLockOverlay ?: return
         val icon = cameraLockIcon ?: return
-        val ring = cameraRingView ?: return
         val lp = cameraLockParams ?: return
         val wm = windowManager ?: return
         val density = overlay.resources.displayMetrics.density
-        icon.viewWidthDp = (faceIdSizeDp * 3.8f).coerceAtLeast(84f)
-        val ringSize = ((faceIdSizeDp + 24) * density).toInt()
-        ring.layoutParams = (ring.layoutParams as? android.widget.FrameLayout.LayoutParams)?.apply {
-            width = ringSize
-            height = ringSize
-        } ?: ring.layoutParams
+        icon.viewWidthDp = (faceIdSizeDp * 3.6f).coerceIn(84f, 124f)
         lp.y = (faceIdOffsetY * density).toInt()
         runCatching { wm.updateViewLayout(overlay, lp) }
     }

@@ -37,7 +37,9 @@ class AppleFaceIdView @JvmOverloads constructor(
 
     companion object {
         private const val REF_WIDTH = 440f
-        private const val REF_HEIGHT = 370f
+        private const val REF_HEIGHT = 300f
+        private const val REF_TOP_CROP = 39f
+        private const val COMPACT_CROP_SIZE = 156f
         private const val FPS = 60f
         private const val TOTAL_FRAMES = 167.2f
         const val TOTAL_DURATION_MS = 2787L
@@ -45,7 +47,7 @@ class AppleFaceIdView @JvmOverloads constructor(
         // Default colors from NowBar's card palette (not the Lottie file's raw colors)
         const val DEFAULT_PILL_COLOR = 0xFF12141A.toInt()
         const val DEFAULT_ACCENT_COLOR = 0xFF34D17A.toInt()
-        private const val DEFAULT_VIEW_WIDTH_DP = 160f
+        private const val DEFAULT_VIEW_WIDTH_DP = 104f
 
         private val LINEAR = LinearInterpolator()
         private val BEZ_EASE_OUT_CUBIC = PathInterpolator(0.33f, 1.00f, 0.68f, 1.00f)
@@ -82,8 +84,23 @@ class AppleFaceIdView @JvmOverloads constructor(
     /** Preferred width in dp when layout_width is wrap_content. */
     var viewWidthDp: Float = DEFAULT_VIEW_WIDTH_DP
         set(value) {
-            field = max(24f, value)
+            field = max(20f, value)
             requestLayout()
+            invalidate()
+        }
+
+    /** When true, crops tightly to the central 156x156 icon region (ideal for small notification card slots). */
+    var compactSquareMode: Boolean = false
+        set(value) {
+            field = value
+            requestLayout()
+            invalidate()
+        }
+
+    /** Color of the minimalist lock glyph shown in LOCKED idle state. */
+    var idleLockColor: Int = 0xFFFFFFFF.toInt()
+        set(value) {
+            field = value
             invalidate()
         }
 
@@ -260,7 +277,8 @@ class AppleFaceIdView @JvmOverloads constructor(
     override fun onMeasure(widthMeasureSpec: Int, heightMeasureSpec: Int) {
         val defaultW = dpToPx(viewWidthDp).toInt()
         val desiredW = resolveSize(defaultW, widthMeasureSpec)
-        val desiredH = resolveSize((desiredW * (REF_HEIGHT / REF_WIDTH)).toInt(), heightMeasureSpec)
+        val aspect = if (compactSquareMode) 1f else (REF_HEIGHT / REF_WIDTH)
+        val desiredH = resolveSize((desiredW * aspect).toInt(), heightMeasureSpec)
         setMeasuredDimension(desiredW, desiredH)
     }
 
@@ -268,9 +286,18 @@ class AppleFaceIdView @JvmOverloads constructor(
         super.onDraw(canvas)
         if (width <= 0 || height <= 0) return
 
-        val scale = min(width / REF_WIDTH, height / REF_HEIGHT)
-        val offsetX = (width - REF_WIDTH * scale) * 0.5f
-        val offsetY = (height - REF_HEIGHT * scale) * 0.5f
+        val scale: Float
+        val offsetX: Float
+        val offsetY: Float
+        if (compactSquareMode) {
+            scale = min(width / COMPACT_CROP_SIZE, height / COMPACT_CROP_SIZE)
+            offsetX = width * 0.5f - 219.5f * scale
+            offsetY = height * 0.5f - 184.5f * scale
+        } else {
+            scale = min(width / REF_WIDTH, height / REF_HEIGHT)
+            offsetX = (width - REF_WIDTH * scale) * 0.5f
+            offsetY = -REF_TOP_CROP * scale
+        }
 
         val strokeScale = if (strokeWidthDp > 0f) {
             (dpToPx(strokeWidthDp) / scale) / 9f
@@ -282,8 +309,19 @@ class AppleFaceIdView @JvmOverloads constructor(
         canvas.translate(offsetX, offsetY)
         canvas.scale(scale, scale)
 
-        // 1. Face BG (pill -> square -> pill)
-        drawFaceBg(canvas, currentFrame)
+        // 1. Face BG (pill -> square -> pill) - skipped in compactSquareMode when pillColor is transparent
+        if (!compactSquareMode || (pillColor ushr 24) > 0) {
+            drawFaceBg(canvas, currentFrame)
+        }
+
+        // 1b. Idle Lock glyph during LOCKED / early transition (f0..f15)
+        if (currentFrame < 15f && currentState != State.FAILURE) {
+            val lockAlpha = 1f - (currentFrame / 15f)
+            val lockCx = 219.5f
+            val lockCy = if (compactSquareMode) 184.5f else 76f
+            val lockScale = if (compactSquareMode) 1.55f else 0.92f
+            drawIdleLock(canvas, lockCx, lockCy, lockScale, lockAlpha)
+        }
 
         // 2. Five swirling ellipse layers (f27..f130)
         if (currentFrame >= 27f && currentFrame < 130f) {
@@ -298,6 +336,29 @@ class AppleFaceIdView @JvmOverloads constructor(
         }
 
         canvas.restore()
+    }
+
+    private fun drawIdleLock(canvas: Canvas, cx: Float, cy: Float, s: Float, alpha: Float) {
+        if (alpha <= 0.01f) return
+        tickPaint.color = withAlpha(idleLockColor, alpha * 0.92f)
+        tickPaint.strokeWidth = 4.2f * s
+
+        // Shackle arc
+        val sw = 18f * s
+        val sh = 18f * s
+        ovalRect.set(cx - sw * 0.5f, cy - 17f * s, cx + sw * 0.5f, cy - 17f * s + sh)
+        canvas.drawArc(ovalRect, 180f, 180f, false, tickPaint)
+
+        // Shackle legs
+        canvas.drawLine(cx - sw * 0.5f, cy - 8f * s, cx - sw * 0.5f, cy - 3f * s, tickPaint)
+        canvas.drawLine(cx + sw * 0.5f, cy - 8f * s, cx + sw * 0.5f, cy - 3f * s, tickPaint)
+
+        // Lock body
+        val bw = 28f * s
+        val bh = 21f * s
+        bgRect.set(cx - bw * 0.5f, cy - 3f * s, cx + bw * 0.5f, cy - 3f * s + bh)
+        bgPaint.color = withAlpha(idleLockColor, alpha * 0.92f)
+        canvas.drawRoundRect(bgRect, 5f * s, 5f * s, bgPaint)
     }
 
     // ---- Layer 8: Face BG ----

@@ -206,7 +206,8 @@ class NowBarPillView(context: Context) : FrameLayout(context) {
     }
 
     private val privacyLockIcon = AppleFaceIdView(context).apply {
-        viewWidthDp = 28f
+        viewWidthDp = 24f
+        compactSquareMode = true
         pillColor = Color.TRANSPARENT
         accentColor = Color.parseColor("#34D17A")
         visibility = View.GONE
