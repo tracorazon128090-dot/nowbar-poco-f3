@@ -84,21 +84,29 @@ class MainActivity : AppCompatActivity() {
 
         val dp = { v: Int -> (v * resources.displayMetrics.density).toInt() }
 
+        window.statusBarColor = Color.BLACK
+        window.navigationBarColor = Color.BLACK
+        window.decorView.setBackgroundColor(Color.BLACK)
+
         val root = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            setPadding(dp(24), dp(42), dp(24), dp(24))
+            setBackgroundColor(Color.BLACK)
+            setPadding(dp(18), dp(28), dp(18), dp(28))
         }
 
         val title = TextView(this).apply {
-            text = "NowBar Lock Screen — Poco F3"
-            textSize = 21f
-            setPadding(0, 0, 0, dp(8))
+            text = "SweeT Lock"
+            textSize = 31f
+            setTextColor(Color.WHITE)
+            typeface = android.graphics.Typeface.create("sans-serif-medium", android.graphics.Typeface.BOLD)
+            setPadding(dp(4), 0, dp(4), dp(2))
         }
 
         val subtitle = TextView(this).apply {
-            text = "اضغط مطولاً على الكبسولة واسحبها لأي مكان لتثبيتها. اقفل Dynamic Bar بتاع الروم من إعدادات شاشة القفل عشان يظهر شريط واحد بس."
-            textSize = 13.5f
-            setPadding(0, 0, 0, dp(20))
+            text = "Dynamic Island & Face ID  •  Poco F3"
+            textSize = 13f
+            setTextColor(Color.parseColor("#8E8E93"))
+            setPadding(dp(4), 0, dp(4), dp(16))
         }
 
         val enableSwitch = MaterialSwitch(this).apply {
@@ -238,12 +246,14 @@ class MainActivity : AppCompatActivity() {
         }
 
         diagStatusView = TextView(this).apply {
-            textSize = 12.5f
-            setTextColor(Color.parseColor("#E6FFFFFF"))
-            setPadding(dp(12), dp(12), dp(12), dp(12))
+            textSize = 12f
+            typeface = android.graphics.Typeface.MONOSPACE
+            setTextColor(Color.parseColor("#D1D1D6"))
+            setPadding(dp(14), dp(14), dp(14), dp(14))
             background = GradientDrawable().apply {
-                setColor(Color.parseColor("#1E222D"))
-                cornerRadius = dp(12).toFloat()
+                setColor(Color.parseColor("#0D0D0F"))
+                cornerRadius = dp(14).toFloat()
+                setStroke(dp(1), Color.parseColor("#2C2C2E"))
             }
         }
 
@@ -328,9 +338,10 @@ class MainActivity : AppCompatActivity() {
         fun makeSection(label: String): TextView {
             return TextView(this).apply {
                 text = label
-                textSize = 13f
-                setTextColor(Color.parseColor("#80CBC4"))
-                setPadding(0, dp(12), 0, dp(4))
+                textSize = 12.5f
+                typeface = android.graphics.Typeface.create("sans-serif-medium", android.graphics.Typeface.BOLD)
+                setTextColor(Color.parseColor("#8E8E93"))
+                setPadding(dp(4), dp(14), dp(4), dp(6))
             }
         }
 
@@ -382,34 +393,60 @@ class MainActivity : AppCompatActivity() {
             container.addView(bar)
         }
 
-        val tabGeneral = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
-        val tabPosition = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; visibility = android.view.View.GONE }
-        val tabAppearance = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; visibility = android.view.View.GONE }
-        val tabDiag = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; visibility = android.view.View.GONE }
+        fun makeIosCard(): LinearLayout = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(14), dp(6), dp(14), dp(14))
+            background = GradientDrawable().apply {
+                setColor(Color.parseColor("#1C1C1E"))
+                cornerRadius = dp(18).toFloat()
+                setStroke(dp(1), Color.parseColor("#2C2C2E"))
+            }
+        }
+        val tabGeneral = makeIosCard()
+        val tabPosition = makeIosCard().apply { visibility = android.view.View.GONE }
+        val tabAppearance = makeIosCard().apply { visibility = android.view.View.GONE }
+        val tabDiag = makeIosCard().apply { visibility = android.view.View.GONE }
 
         val tabs = listOf(tabGeneral, tabPosition, tabAppearance, tabDiag)
         val tabNames = listOf("عام", "الموضع", "المظهر", "التشخيص")
         val tabBar = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
-            setPadding(0, 0, 0, dp(10))
+            setPadding(dp(3), dp(3), dp(3), dp(3))
+            background = GradientDrawable().apply {
+                setColor(Color.parseColor("#1C1C1E"))
+                cornerRadius = dp(12).toFloat()
+            }
+            layoutParams = LinearLayout.LayoutParams(
+                android.view.ViewGroup.LayoutParams.MATCH_PARENT,
+                android.view.ViewGroup.LayoutParams.WRAP_CONTENT
+            ).apply { bottomMargin = dp(14) }
         }
-        val tabButtons = mutableListOf<MaterialButton>()
+        val tabButtons = mutableListOf<TextView>()
+        fun styleSegTab(tv: TextView, active: Boolean) {
+            tv.setTextColor(if (active) Color.WHITE else Color.parseColor("#8E8E93"))
+            tv.typeface = android.graphics.Typeface.create(
+                "sans-serif-medium",
+                if (active) android.graphics.Typeface.BOLD else android.graphics.Typeface.NORMAL
+            )
+            tv.background = if (active) GradientDrawable().apply {
+                setColor(Color.parseColor("#3A3A3C"))
+                cornerRadius = dp(9).toFloat()
+            } else null
+        }
         for (i in tabNames.indices) {
-            val btn = MaterialButton(this).apply {
+            val tv = TextView(this).apply {
                 text = tabNames[i]
-                textSize = 12f
-                setPadding(dp(4), dp(6), dp(4), dp(6))
+                textSize = 13f
+                gravity = android.view.Gravity.CENTER
+                setPadding(dp(4), dp(8), dp(4), dp(8))
                 setOnClickListener {
                     tabs.forEachIndexed { idx, v -> v.visibility = if (idx == i) android.view.View.VISIBLE else android.view.View.GONE }
-                    tabButtons.forEachIndexed { idx, b -> b.alpha = if (idx == i) 1f else 0.55f }
+                    tabButtons.forEachIndexed { idx, b -> styleSegTab(b, idx == i) }
                 }
             }
-            btn.alpha = if (i == 0) 1f else 0.55f
-            tabButtons.add(btn)
-            tabBar.addView(btn, LinearLayout.LayoutParams(0, android.view.ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply {
-                marginStart = dp(2)
-                marginEnd = dp(2)
-            })
+            styleSegTab(tv, i == 0)
+            tabButtons.add(tv)
+            tabBar.addView(tv, LinearLayout.LayoutParams(0, android.view.ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
         }
 
         val autoDismissReplySwitch = makeSwitch("إخفاء الإشعار تلقائياً بعد إرسال الرد", "auto_dismiss_reply", true)
@@ -567,8 +604,74 @@ class MainActivity : AppCompatActivity() {
         root.addView(tabAppearance)
         root.addView(tabDiag)
 
+        val iosBlue = Color.parseColor("#0A84FF")
+        val iosGreen = Color.parseColor("#34C759")
+        val iosRed = Color.parseColor("#FF453A")
+        val switchTrackColors = android.content.res.ColorStateList(
+            arrayOf(intArrayOf(android.R.attr.state_checked), intArrayOf()),
+            intArrayOf(iosGreen, Color.parseColor("#39393D"))
+        )
+        val thumbWhite = android.content.res.ColorStateList.valueOf(Color.WHITE)
+
+        fun applyIosTheme(view: android.view.View) {
+            when (view) {
+                is MaterialSwitch -> {
+                    view.setTextColor(Color.parseColor("#F5F5F7"))
+                    view.textSize = 14f
+                    view.trackTintList = switchTrackColors
+                    view.thumbTintList = thumbWhite
+                    view.trackDecorationTintList = android.content.res.ColorStateList.valueOf(Color.TRANSPARENT)
+                    view.setPadding(0, dp(6), 0, dp(6))
+                }
+                is SeekBar -> {
+                    view.progressTintList = android.content.res.ColorStateList.valueOf(iosBlue)
+                    view.thumbTintList = android.content.res.ColorStateList.valueOf(Color.WHITE)
+                    view.progressBackgroundTintList = android.content.res.ColorStateList.valueOf(Color.parseColor("#3A3A3C"))
+                }
+                is MaterialButton -> {
+                    val label = view.text?.toString() ?: ""
+                    val isDanger = label.contains("مسح") || label.contains("ضبط") || label.contains("Failure") || label.contains("إعادة تشغيل")
+                    val isSuccess = label.contains("Success") || label.contains("تشغيل") || label.contains("تجربة الدورة")
+                    val isAccent = label.contains("صلاحية") || label.contains("اختيار") || label.contains("تصدير") || label.contains("استيراد")
+                    val bgColor = when {
+                        isDanger -> Color.parseColor("#3A1D20")
+                        isSuccess -> Color.parseColor("#163522")
+                        isAccent -> Color.parseColor("#152A45")
+                        else -> Color.parseColor("#2C2C2E")
+                    }
+                    val fgColor = when {
+                        isDanger -> iosRed
+                        isSuccess -> iosGreen
+                        isAccent -> iosBlue
+                        else -> Color.parseColor("#F5F5F7")
+                    }
+                    view.backgroundTintList = android.content.res.ColorStateList.valueOf(bgColor)
+                    view.setTextColor(fgColor)
+                    view.cornerRadius = dp(12)
+                    view.elevation = 0f
+                    view.stateListAnimator = null
+                    view.textSize = 12.5f
+                    view.isAllCaps = false
+                    view.strokeWidth = 0
+                }
+                is TextView -> {
+                    if (view !== title && view !== subtitle && view !== diagStatusView &&
+                        view.currentTextColor != Color.parseColor("#8E8E93") && !tabButtons.contains(view)) {
+                        view.setTextColor(Color.parseColor("#E5E5EA"))
+                    }
+                }
+            }
+            if (view is android.view.ViewGroup) {
+                for (idx in 0 until view.childCount) {
+                    applyIosTheme(view.getChildAt(idx))
+                }
+            }
+        }
+        tabs.forEach { applyIosTheme(it) }
+
         setContentView(ScrollView(this).apply {
             fitsSystemWindows = true
+            setBackgroundColor(Color.BLACK)
             addView(root)
         })
     }

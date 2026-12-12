@@ -14,5 +14,5 @@ dependencyResolutionManagement {
     }
 }
 
-rootProject.name = "NowBarPocoF3"
+rootProject.name = "SweeT Lock"
 include(":app")
