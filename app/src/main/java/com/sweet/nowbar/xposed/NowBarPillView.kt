@@ -205,10 +205,10 @@ class NowBarPillView(context: Context) : FrameLayout(context) {
         setOnClickListener { sendMediaCmd("toggle") }
     }
 
-    private val privacyLockIcon = FaceIdLockIconView(context).apply {
-        iconSizeDp = 20f
-        strokeWidthDp = 2f
-        showFrameCorners = true
+    private val privacyLockIcon = AppleFaceIdView(context).apply {
+        viewWidthDp = 28f
+        pillColor = Color.TRANSPARENT
+        accentColor = Color.parseColor("#34D17A")
         visibility = View.GONE
     }
     private var unlockAnimActive = false
@@ -614,13 +614,13 @@ class NowBarPillView(context: Context) : FrameLayout(context) {
             val showInCard = lockIconMode == 1 || lockIconMode == 2
             if (locked) {
                 unlockAnimActive = false
-                if (showInCard) privacyLockIcon.setState(FaceIdLockIconView.State.LOCKED)
+                if (showInCard) privacyLockIcon.setState(AppleFaceIdView.State.LOCKED)
                 closeReplyBox()
             } else if (wasLocked && showInCard) {
                 unlockAnimActive = true
                 privacyLockIcon.visibility = View.VISIBLE
-                privacyLockIcon.setState(FaceIdLockIconView.State.SUCCESS)
-                autoCollapseHandler.postDelayed(hideUnlockIconRunnable, 750L)
+                privacyLockIcon.setState(AppleFaceIdView.State.SUCCESS)
+                autoCollapseHandler.postDelayed(hideUnlockIconRunnable, 1500L)
             }
             render()
         }
@@ -1312,7 +1312,7 @@ class NowBarPillView(context: Context) : FrameLayout(context) {
                 val showLockInCard = lockIconMode == 1 && (isPrivacyLocked || unlockAnimActive) && !isSlimMini
                 privacyLockIcon.visibility = if (showLockInCard) View.VISIBLE else View.GONE
                 if (showLockInCard && isPrivacyLocked && !unlockAnimActive) {
-                    privacyLockIcon.setState(FaceIdLockIconView.State.LOCKED)
+                    privacyLockIcon.setState(AppleFaceIdView.State.LOCKED)
                 }
 
                 val prefix = when (card.categoryTag) {

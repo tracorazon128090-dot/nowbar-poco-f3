@@ -40,7 +40,7 @@ class NowBarModule : IXposedHookLoadPackage {
     private var windowManager: WindowManager? = null
     private var windowParams: WindowManager.LayoutParams? = null
     private var cameraLockOverlay: android.widget.FrameLayout? = null
-    private var cameraLockIcon: FaceIdLockIconView? = null
+    private var cameraLockIcon: AppleFaceIdView? = null
     private var cameraStatusLabel: android.widget.TextView? = null
     private var cameraRingView: View? = null
     private var cameraLockParams: WindowManager.LayoutParams? = null
@@ -1641,39 +1641,40 @@ class NowBarModule : IXposedHookLoadPackage {
             }
             alpha = 0f
         }
-        val iconView = FaceIdLockIconView(context).apply {
-            iconSizeDp = faceIdSizeDp.toFloat()
-            strokeWidthDp = 2.45f
-            showFrameCorners = true
-            setState(FaceIdLockIconView.State.LOCKED)
+        val iconView = AppleFaceIdView(context).apply {
+            viewWidthDp = (faceIdSizeDp * 3.8f).coerceAtLeast(84f)
+            pillColor = android.graphics.Color.BLACK
+            accentColor = android.graphics.Color.parseColor("#34D17A")
+            setState(AppleFaceIdView.State.LOCKED)
         }
         val statusLabel = android.widget.TextView(context).apply {
             setTextColor(android.graphics.Color.WHITE)
-            textSize = 11.5f
+            textSize = 11f
             typeface = android.graphics.Typeface.create("sans-serif-medium", android.graphics.Typeface.NORMAL)
-            setPadding((6 * density).toInt(), 0, (4 * density).toInt(), 0)
-            visibility = View.GONE
-        }
-        // Pure-black Dynamic Island pill with NO white border and NO bloated invisible ring inside
-        val blackPill = android.widget.LinearLayout(context).apply {
-            orientation = android.widget.LinearLayout.HORIZONTAL
-            gravity = Gravity.CENTER_VERTICAL
             background = android.graphics.drawable.GradientDrawable().apply {
-                setColor(android.graphics.Color.BLACK)
+                setColor(0xCC000000.toInt())
                 cornerRadius = 999f
             }
-            val padH = (9 * density).toInt()
-            val padV = (4 * density).toInt()
-            setPadding(padH, padV, padH, padV)
-            addView(iconView)
-            addView(statusLabel)
+            setPadding((10 * density).toInt(), (3 * density).toInt(), (10 * density).toInt(), (3 * density).toInt())
+            visibility = View.GONE
         }
-        // Transparent outer wrapper holds the pulse ring OUTSIDE the black pill
+        val stack = android.widget.LinearLayout(context).apply {
+            orientation = android.widget.LinearLayout.VERTICAL
+            gravity = Gravity.CENTER_HORIZONTAL
+            addView(iconView)
+            addView(statusLabel, android.widget.LinearLayout.LayoutParams(
+                android.view.ViewGroup.LayoutParams.WRAP_CONTENT,
+                android.view.ViewGroup.LayoutParams.WRAP_CONTENT
+            ).apply {
+                topMargin = (4 * density).toInt()
+            })
+        }
+        // Transparent outer wrapper holds the pulse ring + morphing AppleFaceIdView
         val root = android.widget.FrameLayout(context).apply {
             clipChildren = false
             clipToPadding = false
             addView(ringView, android.widget.FrameLayout.LayoutParams(ringSizePx, ringSizePx, Gravity.CENTER))
-            addView(blackPill, android.widget.FrameLayout.LayoutParams(
+            addView(stack, android.widget.FrameLayout.LayoutParams(
                 android.view.ViewGroup.LayoutParams.WRAP_CONTENT,
                 android.view.ViewGroup.LayoutParams.WRAP_CONTENT,
                 Gravity.CENTER
@@ -1712,7 +1713,7 @@ class NowBarModule : IXposedHookLoadPackage {
         val lp = cameraLockParams ?: return
         val wm = windowManager ?: return
         val density = overlay.resources.displayMetrics.density
-        icon.iconSizeDp = faceIdSizeDp.toFloat()
+        icon.viewWidthDp = (faceIdSizeDp * 3.8f).coerceAtLeast(84f)
         val ringSize = ((faceIdSizeDp + 24) * density).toInt()
         ring.layoutParams = (ring.layoutParams as? android.widget.FrameLayout.LayoutParams)?.apply {
             width = ringSize
@@ -1772,7 +1773,7 @@ class NowBarModule : IXposedHookLoadPackage {
         isBiometricScanning = false
         setCameraStatusLabel(null)
         if (isKeyguardShowing && !isBouncerShowing && !canSkipBouncer) {
-            cameraLockIcon?.setState(FaceIdLockIconView.State.LOCKED)
+            cameraLockIcon?.setState(AppleFaceIdView.State.LOCKED)
             cameraLockOverlay?.visibility = View.VISIBLE
         } else {
             cameraLockOverlay?.visibility = View.GONE
@@ -1793,7 +1794,7 @@ class NowBarModule : IXposedHookLoadPackage {
         overlay.animate().cancel()
         overlay.alpha = 1f
         overlay.visibility = View.VISIBLE
-        icon.setState(FaceIdLockIconView.State.SCANNING)
+        icon.setState(AppleFaceIdView.State.SCANNING)
         setCameraStatusLabel("جاري التعرف...")
     }
 
@@ -1811,7 +1812,7 @@ class NowBarModule : IXposedHookLoadPackage {
         if (success) {
             wasPrivacyLockedForCam = false
             lastFaceEvent = "result: SUCCESS"
-            icon.setState(FaceIdLockIconView.State.SUCCESS)
+            icon.setState(AppleFaceIdView.State.SUCCESS)
             setCameraStatusLabel("تم الفتح")
             triggerCameraRingPulse("#34D17A")
             if (faceIdHaptics) overlay.performHapticFeedback(android.view.HapticFeedbackConstants.CLOCK_TICK)
@@ -1819,7 +1820,7 @@ class NowBarModule : IXposedHookLoadPackage {
         } else {
             lastBiometricFailMs = SystemClock.elapsedRealtime()
             lastFaceEvent = "result: FAILURE"
-            icon.setState(FaceIdLockIconView.State.FAILURE)
+            icon.setState(AppleFaceIdView.State.FAILURE)
             setCameraStatusLabel("فشل التعرف")
             triggerCameraRingPulse("#FF5A5F")
             if (faceIdHaptics) overlay.performHapticFeedback(android.view.HapticFeedbackConstants.LONG_PRESS)
@@ -1827,7 +1828,7 @@ class NowBarModule : IXposedHookLoadPackage {
                 isShowingBiometricResult = false
                 if (isKeyguardShowing && !isBiometricScanning) {
                     setCameraStatusLabel(null)
-                    icon.setState(FaceIdLockIconView.State.LOCKED)
+                    icon.setState(AppleFaceIdView.State.LOCKED)
                 } else if (!isKeyguardShowing) {
                     setCameraStatusLabel(null)
                     overlay.visibility = View.GONE
@@ -1860,7 +1861,7 @@ class NowBarModule : IXposedHookLoadPackage {
             wasPrivacyLockedForCam = true
             setCameraStatusLabel(null)
             overlay.visibility = View.VISIBLE
-            icon.setState(FaceIdLockIconView.State.LOCKED)
+            icon.setState(AppleFaceIdView.State.LOCKED)
         } else if (isBouncerShowing) {
             setCameraStatusLabel(null)
             overlay.visibility = View.GONE
@@ -1880,36 +1881,36 @@ class NowBarModule : IXposedHookLoadPackage {
         when (mode) {
             "scan" -> {
                 setCameraStatusLabel("جاري الفحص...")
-                icon.setState(FaceIdLockIconView.State.SCANNING)
+                icon.setState(AppleFaceIdView.State.SCANNING)
                 mainHandler.postDelayed(hideCameraOverlayRunnable, 2200L)
             }
             "success" -> {
                 setCameraStatusLabel("تم الفتح")
-                icon.setState(FaceIdLockIconView.State.SUCCESS)
+                icon.setState(AppleFaceIdView.State.SUCCESS)
                 triggerCameraRingPulse("#34D17A")
-                mainHandler.postDelayed(hideCameraOverlayRunnable, 1400L)
+                mainHandler.postDelayed(hideCameraOverlayRunnable, 1800L)
             }
             "failure" -> {
                 setCameraStatusLabel("فشل التعرف")
-                icon.setState(FaceIdLockIconView.State.FAILURE)
+                icon.setState(AppleFaceIdView.State.FAILURE)
                 triggerCameraRingPulse("#FF5A5F")
                 mainHandler.postDelayed(hideCameraOverlayRunnable, 1400L)
             }
             else -> {
                 setCameraStatusLabel(null)
-                icon.setState(FaceIdLockIconView.State.LOCKED)
+                icon.setState(AppleFaceIdView.State.LOCKED)
                 mainHandler.postDelayed({
                     setCameraStatusLabel("جاري الفحص...")
-                    icon.setState(FaceIdLockIconView.State.SCANNING)
+                    icon.setState(AppleFaceIdView.State.SCANNING)
                 }, 550L)
                 mainHandler.postDelayed({
                     setCameraStatusLabel("تم الفتح")
-                    icon.setState(FaceIdLockIconView.State.SUCCESS)
+                    icon.setState(AppleFaceIdView.State.SUCCESS)
                     triggerCameraRingPulse("#34D17A")
                 }, 1650L)
                 mainHandler.postDelayed({
                     setCameraStatusLabel("فشل التعرف")
-                    icon.setState(FaceIdLockIconView.State.FAILURE)
+                    icon.setState(AppleFaceIdView.State.FAILURE)
                     triggerCameraRingPulse("#FF5A5F")
                 }, 2850L)
                 mainHandler.postDelayed(hideCameraOverlayRunnable, 4100L)
