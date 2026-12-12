@@ -121,4 +121,44 @@ object NowBarIcons {
         }
         c.drawPath(flag, p)
     }
+
+    fun cameraDot(color: Int = Color.parseColor("#34D17A")): Drawable = icon(color) { c, w, h, p ->
+        val s = min(w, h)
+        p.style = Paint.Style.FILL
+        p.alpha = 70
+        c.drawCircle(w * 0.5f, h * 0.5f, s * 0.38f, p)
+        p.alpha = 255
+        c.drawCircle(w * 0.5f, h * 0.5f, s * 0.22f, p)
+    }
+
+    fun bluetooth(color: Int = Color.parseColor("#0A84FF")): Drawable = icon(color) { c, w, h, p ->
+        val s = min(w, h)
+        p.style = Paint.Style.STROKE
+        p.strokeWidth = s * 0.10f
+        val path = Path().apply {
+            moveTo(w * 0.32f, h * 0.32f)
+            lineTo(w * 0.68f, h * 0.68f)
+            lineTo(w * 0.50f, h * 0.84f)
+            lineTo(w * 0.50f, h * 0.16f)
+            lineTo(w * 0.68f, h * 0.32f)
+            lineTo(w * 0.32f, h * 0.68f)
+        }
+        c.drawPath(path, p)
+    }
+
+    fun bell(color: Int = Color.parseColor("#FFD60A")): Drawable = icon(color) { c, w, h, p ->
+        val s = min(w, h)
+        p.style = Paint.Style.STROKE
+        p.strokeWidth = s * 0.10f
+        val body = Path().apply {
+            moveTo(w * 0.26f, h * 0.66f)
+            lineTo(w * 0.30f, h * 0.42f)
+            arcTo(RectF(w * 0.30f, h * 0.20f, w * 0.70f, h * 0.60f), 180f, 180f, false)
+            lineTo(w * 0.74f, h * 0.66f)
+            close()
+        }
+        c.drawPath(body, p)
+        p.style = Paint.Style.FILL
+        c.drawCircle(w * 0.50f, h * 0.76f, s * 0.08f, p)
+    }
 }

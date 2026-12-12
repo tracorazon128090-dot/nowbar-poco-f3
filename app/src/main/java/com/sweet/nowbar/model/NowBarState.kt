@@ -150,4 +150,5 @@ object NowBarActions {
     const val EXTRA_FACEID_OFFSET_Y = "faceid_offset_y"
     const val EXTRA_FACEID_SHOW_LABEL = "faceid_show_label"
     const val EXTRA_MINI_SIZE_MODE = "mini_size_mode"
+    const val EXTRA_SHOW_CAMERA_EVENT = "show_camera_event"
 }

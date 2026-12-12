@@ -82,6 +82,7 @@ class NowBarModule : IXposedHookLoadPackage {
     private var autoExpand = false
     private var hideInFg = false
     private var systemEvents = true
+    private var showCameraEvent = true
     private var hideLockApps: Set<String> = emptySet()
     private var lastRingerMode = -1
     private var lastUserActivityMs = 0L
@@ -502,6 +503,7 @@ class NowBarModule : IXposedHookLoadPackage {
             autoExpand = prefs.getBoolean("auto_expand", false)
             hideInFg = prefs.getBoolean("hide_in_fg", false)
             systemEvents = prefs.getBoolean("system_events", true)
+            showCameraEvent = prefs.getBoolean("show_camera_event", true)
             lockIconMode = prefs.getInt("lock_icon_mode", 0)
             smartPrivacyEnabled = prefs.getBoolean("smart_privacy", false)
             AxDynamicBarHooks.hideNativeLockIcon = prefs.getBoolean("hide_native_lock", false)
@@ -757,9 +759,9 @@ class NowBarModule : IXposedHookLoadPackage {
                         if (mode == lastRingerMode) return
                         lastRingerMode = mode
                         val label = when (mode) {
-                            AudioManager.RINGER_MODE_SILENT -> "🔕 وضع الصامت"
-                            AudioManager.RINGER_MODE_VIBRATE -> "📳 وضع الاهتزاز"
-                            else -> "🔊 وضع الرنين"
+                            AudioManager.RINGER_MODE_SILENT -> "وضع الصامت"
+                            AudioManager.RINGER_MODE_VIBRATE -> "وضع الاهتزاز"
+                            else -> "وضع الرنين"
                         }
                         showTransientSystemEvent("ringer", label, "تم تغيير وضع الصوت", "ringer")
                     }
@@ -767,7 +769,7 @@ class NowBarModule : IXposedHookLoadPackage {
                     Intent.ACTION_HEADSET_PLUG -> {
                         if (!systemEvents) return
                         if (intent.getIntExtra("state", 0) == 1) {
-                            showTransientSystemEvent("headset", "🎧 سماعة متصلة", "جاهزة للصوت", "bt")
+                            showTransientSystemEvent("headset", "سماعة متصلة", "جاهزة للصوت", "bt")
                         }
                     }
 
@@ -782,7 +784,7 @@ class NowBarModule : IXposedHookLoadPackage {
                             }
                         }.getOrNull()
                         val name = runCatching { dev?.name }.getOrNull().orEmpty().ifBlank { "Bluetooth" }
-                        showTransientSystemEvent("bt", "🎧 $name", "تم الاتصال", "bt")
+                        showTransientSystemEvent("bt", name, "تم الاتصال", "bt")
                     }
 
                     BluetoothDevice.ACTION_ACL_DISCONNECTED -> {
@@ -796,12 +798,12 @@ class NowBarModule : IXposedHookLoadPackage {
                             }
                         }.getOrNull()
                         val name = runCatching { dev?.name }.getOrNull().orEmpty().ifBlank { "Bluetooth" }
-                        showTransientSystemEvent("bt", "🎧 $name", "تم الفصل", "bt")
+                        showTransientSystemEvent("bt", name, "تم الفصل", "bt")
                     }
 
                     Intent.ACTION_BATTERY_LOW -> {
                         if (!systemEvents) return
-                        showTransientSystemEvent("batlow", "🪫 بطارية منخفضة", "يفضل توصيل الشاحن", "ringer")
+                        showTransientSystemEvent("batlow", "بطارية منخفضة", "يفضل توصيل الشاحن", "ringer")
                     }
 
                     Intent.ACTION_BATTERY_CHANGED -> {
@@ -1009,6 +1011,7 @@ class NowBarModule : IXposedHookLoadPackage {
                         autoExpand = intent.getBooleanExtra(NowBarActions.EXTRA_AUTO_EXPAND, autoExpand)
                         hideInFg = intent.getBooleanExtra(NowBarActions.EXTRA_HIDE_IN_FG, hideInFg)
                         systemEvents = intent.getBooleanExtra(NowBarActions.EXTRA_SYSTEM_EVENTS, systemEvents)
+                        showCameraEvent = intent.getBooleanExtra(NowBarActions.EXTRA_SHOW_CAMERA_EVENT, showCameraEvent)
                         lockIconMode = intent.getIntExtra(NowBarActions.EXTRA_LOCK_ICON_MODE, lockIconMode).coerceIn(0, 2)
                         smartPrivacyEnabled = intent.getBooleanExtra(NowBarActions.EXTRA_SMART_PRIVACY, smartPrivacyEnabled)
                         AxDynamicBarHooks.hideNativeLockIcon = intent.getBooleanExtra(NowBarActions.EXTRA_HIDE_NATIVE_LOCK, AxDynamicBarHooks.hideNativeLockIcon)
@@ -1043,6 +1046,7 @@ class NowBarModule : IXposedHookLoadPackage {
                             .putBoolean("auto_expand", autoExpand)
                             .putBoolean("hide_in_fg", hideInFg)
                             .putBoolean("system_events", systemEvents)
+                            .putBoolean("show_camera_event", showCameraEvent)
                             .putInt("lock_icon_mode", lockIconMode)
                             .putBoolean("smart_privacy", smartPrivacyEnabled)
                             .putBoolean("hide_native_lock", AxDynamicBarHooks.hideNativeLockIcon)
@@ -1145,9 +1149,9 @@ class NowBarModule : IXposedHookLoadPackage {
         runCatching {
             cm.registerAvailabilityCallback(object : CameraManager.AvailabilityCallback() {
                 override fun onCameraUnavailable(cameraId: String) {
-                    if (systemEvents && !isKeyguardShowing && isDisplayInteractiveAndOn(context)) {
+                    if (systemEvents && showCameraEvent && !isKeyguardShowing && !isBiometricScanning && isDisplayInteractiveAndOn(context)) {
                         mainHandler.post {
-                            showTransientSystemEvent("cam", "📷 الكاميرا قيد الاستخدام", "مؤشر الخصوصية", "bt")
+                            showTransientSystemEvent("cam", "الكاميرا نشطة", "", "cam")
                         }
                     }
                 }

@@ -473,6 +473,7 @@ class MainActivity : AppCompatActivity() {
         val ignoreDndSwitch = makeSwitch("تجاهل في وضع عدم الإزعاج (DND)", "ignore_dnd", false)
         val ignoreNonRemSwitch = makeSwitch("تجاهل الإشعارات الثابتة (عدا المكالمات/الموسيقى)", "ignore_non_removable", false)
         val systemEventsSwitch = makeSwitch("أحداث النظام (البلوتوث / السماعة / الصامت)", "system_events", true)
+        val showCameraEventSwitch = makeSwitch("مؤشر استخدام الكاميرا في الشريط", "show_camera_event", true)
 
         tabGeneral.addView(makeSection("شاشة القفل والتطبيقات"))
         tabGeneral.addView(enableSwitch)
@@ -514,6 +515,7 @@ class MainActivity : AppCompatActivity() {
         tabAppearance.addView(ignoreDndSwitch)
         tabAppearance.addView(ignoreNonRemSwitch)
         tabAppearance.addView(systemEventsSwitch)
+        tabAppearance.addView(showCameraEventSwitch)
 
         tabDiag.addView(makeSection("التشخيص والتحكم بالنظام"))
         tabDiag.addView(makeRow(diagBtn, copyDiagBtn))
@@ -627,6 +629,7 @@ class MainActivity : AppCompatActivity() {
             putExtra(NowBarActions.EXTRA_FACEID_OFFSET_Y, prefs.getInt("faceid_offset_y", 38))
             putExtra(NowBarActions.EXTRA_FACEID_SHOW_LABEL, prefs.getBoolean("faceid_show_label", true))
             putExtra(NowBarActions.EXTRA_MINI_SIZE_MODE, prefs.getInt("mini_size_mode", 1))
+            putExtra(NowBarActions.EXTRA_SHOW_CAMERA_EVENT, prefs.getBoolean("show_camera_event", true))
             val hideLockApps = prefs.getStringSet("hide_lock_apps", emptySet()) ?: emptySet()
             putStringArrayListExtra(NowBarActions.EXTRA_HIDE_LOCK_APPS, ArrayList(hideLockApps))
         })

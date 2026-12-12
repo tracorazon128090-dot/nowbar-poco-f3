@@ -1011,8 +1011,12 @@ class NowBarPillView(context: Context) : FrameLayout(context) {
             is NowBarCard.SystemEvent -> {
                 artView.visibility = View.GONE
                 iconBadge.visibility = View.VISIBLE
-                val badgeTint = if (card.iconType == "bt") Color.parseColor("#0A84FF") else Color.parseColor("#FFD60A")
-                iconBadge.setImageDrawable(NowBarIcons.bolt(badgeTint))
+                val badgeDrawable = when (card.iconType) {
+                    "cam" -> NowBarIcons.cameraDot(Color.parseColor("#34D17A"))
+                    "bt" -> NowBarIcons.bluetooth(Color.parseColor("#0A84FF"))
+                    else -> NowBarIcons.bell(Color.parseColor("#FFD60A"))
+                }
+                iconBadge.setImageDrawable(badgeDrawable)
                 waveformView.setPlaying(false)
                 waveformView.visibility = View.GONE
                 quickPlayBtn.visibility = View.GONE
@@ -1020,7 +1024,9 @@ class NowBarPillView(context: Context) : FrameLayout(context) {
                 container.background = createPillBackground(isExpanded, Color.parseColor("#FF14161D"))
                 compactTitle.text = card.title
                 compactSub.text = card.subtitle
-                compactSub.visibility = if (isSlimMini || card.subtitle.isBlank()) View.GONE else View.VISIBLE
+                val showSub = !isSlimMini && card.iconType != "cam" && card.subtitle.isNotBlank()
+                compactSub.visibility = if (showSub) View.VISIBLE else View.GONE
+                dotsIndicator.setPadding(dp(10), 0, dp(2), 0)
                 expandedInfoText.visibility = View.GONE
                 controlsRow.removeAllViews()
             }
