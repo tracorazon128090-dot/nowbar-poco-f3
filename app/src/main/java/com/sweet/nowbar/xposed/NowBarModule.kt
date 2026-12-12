@@ -68,6 +68,10 @@ class NowBarModule : IXposedHookLoadPackage {
     private var hideLockApps: Set<String> = emptySet()
     private var lastRingerMode = -1
     private var lastUserActivityMs = 0L
+    private var lastLpGravity = -1
+    private var lastLpX = Int.MIN_VALUE
+    private var lastLpY = Int.MIN_VALUE
+    private var lastLpFlags = Int.MIN_VALUE
     private var wasChargingPlugged = false
     private var moduleEnabled = true
     private var showOnHome = true
@@ -925,7 +929,13 @@ class NowBarModule : IXposedHookLoadPackage {
                 lp.x = homeX
                 lp.y = homeY
             }
-            wm.updateViewLayout(view, lp)
+            if (lp.gravity != lastLpGravity || lp.x != lastLpX || lp.y != lastLpY || lp.flags != lastLpFlags) {
+                lastLpGravity = lp.gravity
+                lastLpX = lp.x
+                lastLpY = lp.y
+                lastLpFlags = lp.flags
+                wm.updateViewLayout(view, lp)
+            }
         }
     }
 

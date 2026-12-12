@@ -142,11 +142,12 @@ class MainActivity : AppCompatActivity() {
                     scaleLabel.text = "حجم الكبسولة: ${String.format("%.2fx", scale)}"
                     if (fromUser) {
                         prefs.edit().putFloat("pill_scale", scale).apply()
-                        pushSettings()
                     }
                 }
                 override fun onStartTrackingTouch(seekBar: SeekBar?) {}
-                override fun onStopTrackingTouch(seekBar: SeekBar?) {}
+                override fun onStopTrackingTouch(seekBar: SeekBar?) {
+                    pushSettings()
+                }
             })
         }
 
@@ -320,11 +321,12 @@ class MainActivity : AppCompatActivity() {
                         lbl.text = "$titlePrefix: $v$suffix"
                         if (fromUser) {
                             prefs.edit().putInt(key, v).apply()
-                            pushSettings()
                         }
                     }
                     override fun onStartTrackingTouch(seekBar: SeekBar?) {}
-                    override fun onStopTrackingTouch(seekBar: SeekBar?) {}
+                    override fun onStopTrackingTouch(seekBar: SeekBar?) {
+                        pushSettings()
+                    }
                 })
             }
             container.addView(lbl)

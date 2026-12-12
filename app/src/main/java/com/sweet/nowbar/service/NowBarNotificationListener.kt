@@ -28,6 +28,7 @@ class NowBarNotificationListener : NotificationListenerService() {
     private var mediaSessionManager: MediaSessionManager? = null
     private var activeController: MediaController? = null
     private val activeNotifs = ConcurrentHashMap<String, StatusBarNotification>()
+    private val lastLiveSigs = ConcurrentHashMap<String, String>()
     private val activeCallKeys = ConcurrentHashMap.newKeySet<String>()
     private val appIconCache = ConcurrentHashMap<String, ByteArray>()
 
@@ -309,6 +310,10 @@ class NowBarNotificationListener : NotificationListenerService() {
                 packageManager.getApplicationLabel(ai).toString()
             }.getOrDefault(sbn.packageName)
 
+            val sig = "$title|$bodyText|$progress|$maxProgress|$otpCode|$categoryTag|$hasReply"
+            if (lastLiveSigs[sbn.key] == sig) continue
+            lastLiveSigs[sbn.key] = sig
+
             val iconBytes = getAppIconBytes(sbn.packageName)
             sendBroadcast(Intent(NowBarActions.ACTION_LIVE_APP_UPDATE).apply {
                 putExtra(NowBarActions.EXTRA_ACTIVE, true)
@@ -331,6 +336,7 @@ class NowBarNotificationListener : NotificationListenerService() {
         val removed = activeNotifs.keys.filter { !currentKeys.contains(it) && !activeCallKeys.contains(it) }
         for (key in removed) {
             activeNotifs.remove(key)
+            lastLiveSigs.remove(key)
             sendBroadcast(Intent(NowBarActions.ACTION_LIVE_APP_UPDATE).apply {
                 putExtra(NowBarActions.EXTRA_ACTIVE, false)
                 putExtra(NowBarActions.EXTRA_NOTIF_KEY, key)

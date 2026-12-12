@@ -78,13 +78,39 @@ class NowBarPillView(context: Context) : FrameLayout(context) {
 
     private val autoCollapseHandler = Handler(Looper.getMainLooper())
     private val autoCollapseRunnable = Runnable { collapse() }
+    private val bitmapCache = object : android.util.LruCache<Int, Bitmap>(16) {}
+    private val accentCache = HashMap<Int, Int>()
     private val callTickRunnable = object : Runnable {
         override fun run() {
-            if (visibility == View.VISIBLE && cards.getOrNull(currentIndex) is NowBarCard.Call) {
-                render()
+            val call = cards.getOrNull(currentIndex) as? NowBarCard.Call ?: return
+            if (visibility == View.VISIBLE) {
+                val elapsedSec = ((System.currentTimeMillis() - call.startTimeMs) / 1000L).coerceAtLeast(0L)
+                val timerStr = String.format("%02d:%02d", elapsedSec / 60L, elapsedSec % 60L)
+                val isSlimMini = miniMode && !isExpanded
+                compactTitle.text = if (isSlimMini) timerStr else call.callerName
+                compactSub.text = if (isExpanded) "${call.statusText} • $timerStr" else timerStr
                 autoCollapseHandler.postDelayed(this, 1000L)
             }
         }
+    }
+
+    private fun decodeCachedBitmap(bytes: ByteArray?): Bitmap? {
+        if (bytes == null || bytes.isEmpty()) return null
+        val key = bytes.contentHashCode()
+        bitmapCache.get(key)?.let { return it }
+        val bmp = runCatching { BitmapFactory.decodeByteArray(bytes, 0, bytes.size) }.getOrNull() ?: return null
+        bitmapCache.put(key, bmp)
+        return bmp
+    }
+
+    private fun getCachedAccent(bytes: ByteArray?, bmp: Bitmap): Int {
+        if (bytes == null || bytes.isEmpty()) return extractDarkAccentColor(bmp)
+        val key = bytes.contentHashCode()
+        accentCache[key]?.let { return it }
+        val col = extractDarkAccentColor(bmp)
+        if (accentCache.size > 32) accentCache.clear()
+        accentCache[key] = col
+        return col
     }
 
     // Subtle stacked card peek underneath when multiple cards are active
@@ -475,6 +501,7 @@ class NowBarPillView(context: Context) : FrameLayout(context) {
     }
 
     fun setAllowedVisible(allowed: Boolean) {
+        if (allowedVisible == allowed) return
         allowedVisible = allowed
         render()
     }
@@ -588,9 +615,16 @@ class NowBarPillView(context: Context) : FrameLayout(context) {
         quick: Boolean,
         autoCol: Boolean
     ) {
-        edgeRoundingPct = edgePct.coerceIn(20, 100)
-        maxWidthPct = widthPct.coerceIn(70, 100)
-        expandedInfoText.maxLines = textLines.coerceIn(2, 8)
+        val newEdge = edgePct.coerceIn(20, 100)
+        val newWidth = widthPct.coerceIn(70, 100)
+        val newLines = textLines.coerceIn(2, 8)
+        if (edgeRoundingPct == newEdge && maxWidthPct == newWidth &&
+            expandedInfoText.maxLines == newLines && showAsNotch == notch &&
+            quickAnim == quick && autoColor == autoCol
+        ) return
+        edgeRoundingPct = newEdge
+        maxWidthPct = newWidth
+        expandedInfoText.maxLines = newLines
         showAsNotch = notch
         quickAnim = quick
         autoColor = autoCol
@@ -614,9 +648,10 @@ class NowBarPillView(context: Context) : FrameLayout(context) {
     private val oneUiInterpolator = PathInterpolator(0.22f, 1.0f, 0.36f, 1.0f)
 
     private fun buildMorphTransition(expanding: Boolean): TransitionSet {
-        val durBounds = if (quickAnim) (if (expanding) 170L else 130L) else (if (expanding) 320L else 240L)
-        val durFadeOut = if (quickAnim) 60L else 110L
-        val durFadeIn = if (quickAnim) 100L else 190L
+        // Stagger & timing matched to MorphIslandView tokens (stagger=45ms, shrink stiffer than grow)
+        val durBounds = if (quickAnim) (if (expanding) 165L else 120L) else (if (expanding) 300L else 220L)
+        val durFadeOut = if (quickAnim) 55L else 100L
+        val durFadeIn = if (quickAnim) 95L else 180L
         return TransitionSet().apply {
             ordering = TransitionSet.ORDERING_TOGETHER
             addTransition(ChangeBounds().apply {
@@ -627,7 +662,7 @@ class NowBarPillView(context: Context) : FrameLayout(context) {
                 duration = durFadeOut
             })
             addTransition(Fade(Fade.IN).apply {
-                startDelay = if (expanding) (if (quickAnim) 25L else 60L) else 15L
+                startDelay = if (expanding) (if (quickAnim) 20L else 45L) else 15L
                 duration = durFadeIn
             })
         }
@@ -913,9 +948,7 @@ class NowBarPillView(context: Context) : FrameLayout(context) {
                 autoCollapseHandler.postDelayed(callTickRunnable, 1000L)
             }
             is NowBarCard.Media -> {
-                val bmp = card.artBytes?.let {
-                    runCatching { BitmapFactory.decodeByteArray(it, 0, it.size) }.getOrNull()
-                }
+                val bmp = decodeCachedBitmap(card.artBytes)
                 if (bmp != null) {
                     val artSize = dp(if (isExpanded) 58 else 34)
                     artView.layoutParams = (artView.layoutParams as LinearLayout.LayoutParams).apply {
@@ -926,7 +959,7 @@ class NowBarPillView(context: Context) : FrameLayout(context) {
                     artView.setImageBitmap(bmp)
                     artView.visibility = View.VISIBLE
                     iconBadge.visibility = View.GONE
-                    val accent = extractDarkAccentColor(bmp)
+                    val accent = getCachedAccent(card.artBytes, bmp)
                     waveformView.setAccentColor(accent)
                     container.background = createMediaGradientBackground(isExpanded, accent)
                 } else {
@@ -1030,9 +1063,7 @@ class NowBarPillView(context: Context) : FrameLayout(context) {
             }
 
             is NowBarCard.LiveApp -> {
-                val bmp = card.iconBytes?.let {
-                    runCatching { BitmapFactory.decodeByteArray(it, 0, it.size) }.getOrNull()
-                }
+                val bmp = decodeCachedBitmap(card.iconBytes)
                 if (bmp != null) {
                     val iconSize = dp(if (isExpanded) 42 else if (isSlimMini) 20 else 30)
                     artView.layoutParams = (artView.layoutParams as LinearLayout.LayoutParams).apply {
@@ -1044,7 +1075,7 @@ class NowBarPillView(context: Context) : FrameLayout(context) {
                     artView.visibility = View.VISIBLE
                     iconBadge.visibility = View.GONE
                     if (autoColor) {
-                        val accent = extractDarkAccentColor(bmp)
+                        val accent = getCachedAccent(card.iconBytes, bmp)
                         container.background = createMediaGradientBackground(isExpanded, accent)
                     } else {
                         container.background = createPillBackground(isExpanded, Color.parseColor("#FF14161D"))
@@ -1108,14 +1139,26 @@ class NowBarPillView(context: Context) : FrameLayout(context) {
                     })
                 }
                 if (card.otpCode.isNotBlank() && !isPrivacyLocked) {
-                    val otpChip = createTextChip("📋 ${card.otpCode}") {}
-                    otpChip.setOnClickListener {
-                        onUserInteraction?.invoke()
-                        val cm = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
-                        cm.setPrimaryClip(ClipData.newPlainText("OTP", card.otpCode))
-                        otpChip.text = "تم النسخ ✓"
+                    val otpBtn = CopyButtonPillView(context).apply {
+                        idleText = card.otpCode
+                        copiedText = "تم"
+                        textToCopy = card.otpCode
+                        pillHeightDp = 32f
+                        horizontalPaddingDp = 12f
+                        textSizeSp = 12f
+                        onCopied = {
+                            onUserInteraction?.invoke()
+                            scheduleAutoCollapseIfExpanded()
+                        }
+                        layoutParams = LinearLayout.LayoutParams(
+                            ViewGroup.LayoutParams.WRAP_CONTENT,
+                            ViewGroup.LayoutParams.WRAP_CONTENT
+                        ).apply {
+                            marginStart = dp(4)
+                            marginEnd = dp(4)
+                        }
                     }
-                    controlsRow.addView(otpChip)
+                    controlsRow.addView(otpBtn)
                 }
                 controlsRow.addView(createTextChip("فتح") {
                     closeReplyBox()

@@ -37,6 +37,7 @@ class AppPickerActivity : AppCompatActivity() {
     private var filteredApps: List<AppEntry> = emptyList()
     private var showSelectedOnly = false
     private var currentQuery = ""
+    private var hideLockSet: MutableSet<String> = mutableSetOf()
     private val iconCache = ConcurrentHashMap<String, Drawable>()
     private val iconExecutor = Executors.newFixedThreadPool(2)
     private lateinit var headerView: TextView
@@ -179,6 +180,7 @@ class AppPickerActivity : AppCompatActivity() {
 
     private fun loadApps() {
         val enabledSet = prefs.getStringSet("allowed_apps", emptySet())?.toSet() ?: emptySet()
+        hideLockSet = prefs.getStringSet("hide_lock_apps", emptySet())?.toMutableSet() ?: mutableSetOf()
         Thread {
             val mainIntent = Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER)
             val resolved = packageManager.queryIntentActivities(mainIntent, 0)
@@ -282,7 +284,6 @@ class AppPickerActivity : AppCompatActivity() {
             }
 
             row.findViewWithTag<TextView>("title").text = entry.label
-            val hideLockSet = prefs.getStringSet("hide_lock_apps", emptySet()) ?: emptySet()
             val isHiddenOnLock = hideLockSet.contains(entry.packageName)
             row.findViewWithTag<TextView>("pkg").text = if (isHiddenOnLock) {
                 "${entry.packageName}  •  🔒 مخفي في القفل"
@@ -290,17 +291,16 @@ class AppPickerActivity : AppCompatActivity() {
                 entry.packageName
             }
             row.setOnLongClickListener {
-                val cur = prefs.getStringSet("hide_lock_apps", emptySet())?.toMutableSet() ?: mutableSetOf()
-                val nowHidden = if (cur.contains(entry.packageName)) {
-                    cur.remove(entry.packageName)
+                val nowHidden = if (hideLockSet.contains(entry.packageName)) {
+                    hideLockSet.remove(entry.packageName)
                     false
                 } else {
-                    cur.add(entry.packageName)
+                    hideLockSet.add(entry.packageName)
                     true
                 }
-                prefs.edit().putStringSet("hide_lock_apps", cur).apply()
+                prefs.edit().putStringSet("hide_lock_apps", HashSet(hideLockSet)).apply()
                 sendBroadcast(Intent(NowBarActions.ACTION_SETTINGS_CHANGED).apply {
-                    putStringArrayListExtra(NowBarActions.EXTRA_HIDE_LOCK_APPS, ArrayList(cur))
+                    putStringArrayListExtra(NowBarActions.EXTRA_HIDE_LOCK_APPS, ArrayList(hideLockSet))
                 })
                 adapter.notifyDataSetChanged()
                 Toast.makeText(

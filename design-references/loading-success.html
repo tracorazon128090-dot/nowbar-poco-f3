@@ -1,0 +1,152 @@
+<!-- Loading Success, by DesignBookmark (https://designbookmark.com/motion/loading-success). One file: open it in a browser. -->
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Loading Success</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&display=swap" rel="stylesheet">
+<style>
+:root{
+  --stage:#000;
+  --card:#171717;
+  --surface:#262626;
+  --fill-1:rgba(255,255,255,.05);
+  --fill-2:rgba(255,255,255,.09);
+  --fill-3:rgba(255,255,255,.14);
+  --line:rgba(255,255,255,.12);
+  --text:#fff;
+  --text-2:rgba(255,255,255,.78);
+  --muted:#9a9a9a;
+  --muted-2:#828282;
+  --chip-text:#b4b4b4;
+  --white:#fff;
+  --black:#000;
+  --green:#34d17a;
+  --green-text:#3ce085;
+  --orange:#ff9f0a;
+  --red:#ff5a5f;
+  --yellow:#ffd23f;
+  --blue:#3ec9ff;
+  --purple:#c69bff;
+  --pink:#ff6ad5;
+  --heart:#ff4d6d;
+  --green-soft:rgba(52,209,122,.14);
+  --on-green:#04140a;
+  --object:#2c2c2c;
+  --inverse:#fff;
+  --on-inverse:#000;
+  --rim:transparent;
+  --focus-rim:transparent;
+  --glow:rgba(255,255,255,.16);
+  --sh:0;
+  color-scheme:dark;
+
+  --font:Inter,"Helvetica Neue",Helvetica,Arial,sans-serif;
+  --fs-2xs:11px;--fs-xs:12px;--fs-sm:13px;--fs-md:14px;--fs-base:15px;--fs-lg:16px;--fs-xl:17px;
+  --fw-regular:400;--fw-medium:500;--fw-bold:600;
+
+  --r-card:28px;--r-tile:14px;--r-bar:5px;--r-pill:999px;
+  --r-xs:6px;--r-row:12px;--r-panel:18px;--r-sheet:24px;
+
+  --spring-follow:900 50;
+  --spring-settle:280 22;
+  --spring-soft:260 24;
+  --spring-lead:620 36;
+  --spring-trail:190 19;
+  --spring-pop:520 16;
+  --spring-fade:420 32;
+  --stagger:45;
+
+  --island-w:380 24;
+  --island-h:300 22;
+  --island-radius:32;
+  --island-cycle-ms:2800;
+}
+*{box-sizing:border-box;margin:0;padding:0}
+html,body{height:100%}
+body{
+  background:var(--card);color:var(--text);overflow:hidden;
+  font-family:var(--font);-webkit-font-smoothing:antialiased;
+  user-select:none;-webkit-user-select:none;
+}
+.sub{
+  position:absolute;left:50%;top:50%;width:168px;height:56px;transform:translate(-50%,-50%);
+  border:0;border-radius:var(--r-pill);background:var(--inverse);color:var(--on-inverse);cursor:pointer;overflow:hidden;
+  font-family:var(--font);font-size:var(--fs-lg);font-weight:var(--fw-bold);
+}
+.txt,.done{position:absolute;inset:0;display:flex;align-items:center;justify-content:center;gap:8px;white-space:nowrap;will-change:transform,opacity}
+.done{color:var(--on-green)}
+.done svg{width:22px;height:22px;fill:none;stroke:currentColor;stroke-width:2.6;stroke-linecap:round;stroke-linejoin:round}
+.spin{position:absolute;left:50%;top:50%;width:24px;height:24px;margin:-12px 0 0 -12px;border-radius:50%;
+  background:conic-gradient(from 0deg,rgba(0,0,0,0) 0 10%,var(--on-inverse) 85%,rgba(0,0,0,0) 85%);
+  -webkit-mask:radial-gradient(circle closest-side,transparent 68%,#000 72%);mask:radial-gradient(circle closest-side,transparent 68%,#000 72%);
+  opacity:0;will-change:transform,opacity}
+</style>
+</head>
+<body>
+<button class="sub" id="sub" aria-live="polite">
+  <span class="txt" id="txt">Submit</span>
+  <span class="spin" id="spin" aria-hidden="true"></span>
+  <span class="done" id="done"><svg viewBox="0 0 24 24" aria-hidden="true"><path id="tick" d="M5 12.5l4.5 4.5L19 7.5"/></svg><b>Sent</b></span>
+</button>
+<script>
+window.Motion = (() => {
+  const reduce = matchMedia('(prefers-reduced-motion: reduce)').matches;
+  const S = (x, k = 400, c = 30) => ({ x, v: 0, t: x, k, c });
+  const step = (s, dt) => { const a = -s.k * (s.x - s.t) - s.c * s.v; s.v += a * dt; s.x += s.v * dt; };
+  const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
+  let timeScale = 1;
+  const timers = [];
+  const after = (sec, fn) => { const t = { t: sec, fn }; timers.push(t); return t; };
+  const comps = [];
+  let last = performance.now();
+  function loop(now) {
+    const dt = Math.min((now - last) / 1000, 1 / 30) * timeScale; last = now;
+    for (let i = timers.length - 1; i >= 0; i--) {
+      if ((timers[i].t -= dt) <= 0) timers.splice(i, 1)[0].fn();
+    }
+    const sub = 4;
+    for (let k = 0; k < sub; k++) comps.forEach(c => c.frame(dt / sub));
+    comps.forEach(c => c.render());
+    requestAnimationFrame(loop);
+  }
+  requestAnimationFrame(loop);
+  return { S, step, clamp, after, register: c => comps.push(c) };
+})();
+(() => {
+  const { S, step, clamp, after } = Motion;
+  const $ = id => document.getElementById(id);
+  const sub = $('sub'), txt = $('txt'), spin = $('spin'), done = $('done'), tick = $('tick');
+  const W = S(168, 300, 22), T = S(1, 400, 30), P = S(0, 300, 28), D = S(0, 220, 20), G = S(0, 200, 30), K = S(0, 120, 20);
+  const len = 22; tick.style.strokeDasharray = len;
+  let state = 'idle', rot = 0, clock = 0, userUntil = 0;
+  function go() {
+    if (state !== 'idle') return;
+    state = 'load'; T.t = 0; W.t = 56; P.t = 1;
+    after(1.6, () => { state = 'done'; P.t = 0; W.t = 140; G.t = 1; D.t = 1; after(.15, () => { K.t = 1; }); });
+    after(3.6, () => { state = 'idle'; D.t = 0; G.t = 0; K.t = 0; W.t = 168; after(.12, () => { T.t = 1; }); });
+  }
+  sub.addEventListener('click', () => { userUntil = clock + 6; go(); });
+  (function auto() { if (clock >= userUntil) go(); after(5.2, auto); })();
+  Motion.register({
+    frame(dt) { clock += dt; rot += dt * 360 * 1.4; [W, T, P, D, G, K].forEach(s => step(s, dt)); },
+    render() {
+      sub.style.width = W.x.toFixed(2) + 'px';
+      const g = clamp(G.x, 0, 1);
+      sub.style.background = g > .01 ? `color-mix(in srgb, var(--green) ${(g * 100).toFixed(1)}%, var(--inverse))` : '';
+      txt.style.opacity = clamp(T.x, 0, 1).toFixed(3);
+      txt.style.transform = `translateY(${((1 - T.x) * 14).toFixed(2)}px)`;
+      spin.style.opacity = clamp(P.x, 0, 1).toFixed(3);
+      spin.style.transform = `rotate(${rot % 360}deg) scale(${(.6 + .4 * clamp(P.x, 0, 1.2)).toFixed(3)})`;
+      done.style.opacity = clamp(D.x, 0, 1).toFixed(3);
+      done.style.transform = `translateY(${((1 - D.x) * 12).toFixed(2)}px)`;
+      tick.style.strokeDashoffset = (len * (1 - clamp(K.x, 0, 1))).toFixed(2);
+    },
+  });
+})();
+</script>
+</body>
+</html>
