@@ -1,5 +1,7 @@
 package com.sweet.nowbar.model
 
+import android.app.PendingIntent
+
 sealed class NowBarCard(val id: String) {
     data class Media(
         val title: String,
@@ -36,7 +38,8 @@ sealed class NowBarCard(val id: String) {
         val statusText: String,
         val startTimeMs: Long = 0L,
         val packageName: String = "",
-        val iconBytes: ByteArray? = null
+        val iconBytes: ByteArray? = null,
+        val contentIntent: PendingIntent? = null
     ) : NowBarCard("call_$notifKey")
 
     data class SystemEvent(
@@ -58,7 +61,8 @@ sealed class NowBarCard(val id: String) {
         val iconBytes: ByteArray? = null,
         val otpCode: String = "",
         val categoryTag: String = "",
-        val postedAtMs: Long = 0L
+        val postedAtMs: Long = 0L,
+        val contentIntent: PendingIntent? = null
     ) : NowBarCard("live_$notifKey")
 }
 
@@ -98,6 +102,7 @@ object NowBarActions {
     const val EXTRA_PROGRESS = "progress"
     const val EXTRA_PROGRESS_MAX = "progress_max"
     const val EXTRA_NOTIF_KEY = "notif_key"
+    const val EXTRA_CONTENT_INTENT = "content_intent"
     const val EXTRA_HAS_REPLY = "has_reply"
     const val EXTRA_OTP_CODE = "otp_code"
     const val EXTRA_CATEGORY_TAG = "category_tag"

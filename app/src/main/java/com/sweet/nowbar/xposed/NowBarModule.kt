@@ -1,7 +1,9 @@
 package com.sweet.nowbar.xposed
 
 import android.app.ActivityManager
+import android.app.ActivityOptions
 import android.app.KeyguardManager
+import android.app.PendingIntent
 import android.bluetooth.BluetoothDevice
 import android.content.BroadcastReceiver
 import android.content.Context
@@ -438,6 +440,36 @@ class NowBarModule : IXposedHookLoadPackage {
                     temporarilyHidden = true
                     updateVisibility()
                 }
+                onOpenCardRequested = { pi, key, pkg ->
+                    var opened = false
+                    if (pi != null) {
+                        opened = runCatching {
+                            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
+                                val opts = ActivityOptions.makeBasic()
+                                    .setPendingIntentBackgroundActivityStartMode(
+                                        ActivityOptions.MODE_BACKGROUND_ACTIVITY_START_ALLOWED
+                                    )
+                                    .toBundle()
+                                pi.send(context, 0, null, null, null, null, opts)
+                            } else {
+                                pi.send()
+                            }
+                            true
+                        }.getOrDefault(false)
+                    }
+                    if (!opened) {
+                        context.sendBroadcast(Intent(NowBarActions.ACTION_OPEN_LIVE_APP).apply {
+                            putExtra(NowBarActions.EXTRA_NOTIF_KEY, key)
+                            putExtra(NowBarActions.EXTRA_PACKAGE, pkg)
+                        })
+                        if (pkg.isNotBlank()) {
+                            context.packageManager.getLaunchIntentForPackage(pkg)?.let { launch ->
+                                launch.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                                runCatching { context.startActivity(launch) }
+                            }
+                        }
+                    }
+                }
                 onPositionDragged = { dx, dy, finished ->
                     val lp = windowParams
                     if (lp != null) {
@@ -676,6 +708,12 @@ class NowBarModule : IXposedHookLoadPackage {
                             return
                         }
                         temporarilyHidden = false
+                        val pi = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                            intent.getParcelableExtra(NowBarActions.EXTRA_CONTENT_INTENT, PendingIntent::class.java)
+                        } else {
+                            @Suppress("DEPRECATION")
+                            intent.getParcelableExtra(NowBarActions.EXTRA_CONTENT_INTENT)
+                        }
                         view.updateCard(
                             NowBarCard.Call(
                                 notifKey = key,
@@ -683,7 +721,8 @@ class NowBarModule : IXposedHookLoadPackage {
                                 statusText = intent.getStringExtra(NowBarActions.EXTRA_TEXT) ?: "مكالمة نشطة",
                                 startTimeMs = intent.getLongExtra(NowBarActions.EXTRA_START_TIME, System.currentTimeMillis()),
                                 packageName = intent.getStringExtra(NowBarActions.EXTRA_PACKAGE) ?: "",
-                                iconBytes = intent.getByteArrayExtra(NowBarActions.EXTRA_ART_BYTES)
+                                iconBytes = intent.getByteArrayExtra(NowBarActions.EXTRA_ART_BYTES),
+                                contentIntent = pi
                             )
                         )
                         triggerSmartPeek()
@@ -699,6 +738,12 @@ class NowBarModule : IXposedHookLoadPackage {
                         }
                         temporarilyHidden = false
                         val categoryTag = intent.getStringExtra(NowBarActions.EXTRA_CATEGORY_TAG) ?: ""
+                        val pi = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                            intent.getParcelableExtra(NowBarActions.EXTRA_CONTENT_INTENT, PendingIntent::class.java)
+                        } else {
+                            @Suppress("DEPRECATION")
+                            intent.getParcelableExtra(NowBarActions.EXTRA_CONTENT_INTENT)
+                        }
                         view.updateCard(
                             NowBarCard.LiveApp(
                                 notifKey = key,
@@ -712,7 +757,8 @@ class NowBarModule : IXposedHookLoadPackage {
                                 iconBytes = intent.getByteArrayExtra(NowBarActions.EXTRA_ART_BYTES),
                                 otpCode = intent.getStringExtra(NowBarActions.EXTRA_OTP_CODE) ?: "",
                                 categoryTag = categoryTag,
-                                postedAtMs = intent.getLongExtra(NowBarActions.EXTRA_POSTED_AT, System.currentTimeMillis())
+                                postedAtMs = intent.getLongExtra(NowBarActions.EXTRA_POSTED_AT, System.currentTimeMillis()),
+                                contentIntent = pi
                             )
                         )
                         val glow = when {

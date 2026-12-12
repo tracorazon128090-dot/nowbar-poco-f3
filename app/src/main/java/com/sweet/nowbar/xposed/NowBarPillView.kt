@@ -1,6 +1,7 @@
 package com.sweet.nowbar.xposed
 
 import android.animation.ObjectAnimator
+import android.app.PendingIntent
 import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
@@ -73,6 +74,7 @@ class NowBarPillView(context: Context) : FrameLayout(context) {
     var onUserInteraction: (() -> Unit)? = null
     var onExpandedChanged: ((Boolean) -> Unit)? = null
     var onDismissRequested: (() -> Unit)? = null
+    var onOpenCardRequested: ((PendingIntent?, String, String) -> Unit)? = null
 
     private val autoCollapseHandler = Handler(Looper.getMainLooper())
     private val autoCollapseRunnable = Runnable { collapse() }
@@ -859,10 +861,15 @@ class NowBarPillView(context: Context) : FrameLayout(context) {
                 }
                 controlsRow.addView(createTextChip("فتح المكالمة") {
                     closeReplyBox()
-                    context.sendBroadcast(Intent(NowBarActions.ACTION_OPEN_LIVE_APP).apply {
-                        putExtra(NowBarActions.EXTRA_NOTIF_KEY, card.notifKey)
-                        putExtra(NowBarActions.EXTRA_PACKAGE, card.packageName)
-                    })
+                    val handler = onOpenCardRequested
+                    if (handler != null) {
+                        handler.invoke(card.contentIntent, card.notifKey, card.packageName)
+                    } else {
+                        context.sendBroadcast(Intent(NowBarActions.ACTION_OPEN_LIVE_APP).apply {
+                            putExtra(NowBarActions.EXTRA_NOTIF_KEY, card.notifKey)
+                            putExtra(NowBarActions.EXTRA_PACKAGE, card.packageName)
+                        })
+                    }
                     collapse()
                 })
                 if (cards.size > 1) {
@@ -1076,10 +1083,15 @@ class NowBarPillView(context: Context) : FrameLayout(context) {
                 }
                 controlsRow.addView(createTextChip("فتح") {
                     closeReplyBox()
-                    context.sendBroadcast(Intent(NowBarActions.ACTION_OPEN_LIVE_APP).apply {
-                        putExtra(NowBarActions.EXTRA_NOTIF_KEY, card.notifKey)
-                        putExtra(NowBarActions.EXTRA_PACKAGE, card.packageName)
-                    })
+                    val handler = onOpenCardRequested
+                    if (handler != null) {
+                        handler.invoke(card.contentIntent, card.notifKey, card.packageName)
+                    } else {
+                        context.sendBroadcast(Intent(NowBarActions.ACTION_OPEN_LIVE_APP).apply {
+                            putExtra(NowBarActions.EXTRA_NOTIF_KEY, card.notifKey)
+                            putExtra(NowBarActions.EXTRA_PACKAGE, card.packageName)
+                        })
+                    }
                     collapse()
                 })
                 val deleteChip = createTextChip("حذف") {

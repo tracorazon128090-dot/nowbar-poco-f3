@@ -246,6 +246,7 @@ class NowBarNotificationListener : NotificationListenerService() {
                 putExtra(NowBarActions.EXTRA_TITLE, caller.ifBlank { "مكالمة جارية" })
                 putExtra(NowBarActions.EXTRA_TEXT, status.ifBlank { "مكالمة نشطة" })
                 putExtra(NowBarActions.EXTRA_START_TIME, startTime)
+                notif.contentIntent?.let { putExtra(NowBarActions.EXTRA_CONTENT_INTENT, it) }
                 iconBytes?.let { putExtra(NowBarActions.EXTRA_ART_BYTES, it) }
             })
         }
@@ -315,6 +316,7 @@ class NowBarNotificationListener : NotificationListenerService() {
                 putExtra(NowBarActions.EXTRA_OTP_CODE, otpCode)
                 putExtra(NowBarActions.EXTRA_CATEGORY_TAG, categoryTag)
                 putExtra(NowBarActions.EXTRA_POSTED_AT, sbn.postTime)
+                sbn.notification.contentIntent?.let { putExtra(NowBarActions.EXTRA_CONTENT_INTENT, it) }
                 iconBytes?.let { putExtra(NowBarActions.EXTRA_ART_BYTES, it) }
             })
         }
