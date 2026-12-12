@@ -1633,38 +1633,17 @@ class NowBarModule : IXposedHookLoadPackage {
         if (cameraLockOverlay != null) return
         val density = context.resources.displayMetrics.density
         val iconView = AppleFaceIdView(context).apply {
-            viewWidthDp = (faceIdSizeDp * 3.6f).coerceIn(84f, 124f)
+            uiScale = (faceIdSizeDp / 24f).coerceIn(0.8f, 1.45f)
             pillColor = android.graphics.Color.BLACK
             accentColor = android.graphics.Color.parseColor("#34D17A")
             compactSquareMode = false
+            showStatusText = faceIdShowLabel
             setState(AppleFaceIdView.State.LOCKED)
-        }
-        val statusLabel = android.widget.TextView(context).apply {
-            setTextColor(android.graphics.Color.WHITE)
-            textSize = 11f
-            typeface = android.graphics.Typeface.create("sans-serif-medium", android.graphics.Typeface.NORMAL)
-            background = android.graphics.drawable.GradientDrawable().apply {
-                setColor(0xCC000000.toInt())
-                cornerRadius = 999f
-            }
-            setPadding((10 * density).toInt(), (3 * density).toInt(), (10 * density).toInt(), (3 * density).toInt())
-            visibility = View.GONE
-        }
-        val stack = android.widget.LinearLayout(context).apply {
-            orientation = android.widget.LinearLayout.VERTICAL
-            gravity = Gravity.CENTER_HORIZONTAL
-            addView(iconView)
-            addView(statusLabel, android.widget.LinearLayout.LayoutParams(
-                android.view.ViewGroup.LayoutParams.WRAP_CONTENT,
-                android.view.ViewGroup.LayoutParams.WRAP_CONTENT
-            ).apply {
-                topMargin = (2 * density).toInt()
-            })
         }
         val root = android.widget.FrameLayout(context).apply {
             clipChildren = false
             clipToPadding = false
-            addView(stack, android.widget.FrameLayout.LayoutParams(
+            addView(iconView, android.widget.FrameLayout.LayoutParams(
                 android.view.ViewGroup.LayoutParams.WRAP_CONTENT,
                 android.view.ViewGroup.LayoutParams.WRAP_CONTENT,
                 Gravity.CENTER_HORIZONTAL or Gravity.TOP
@@ -1690,7 +1669,7 @@ class NowBarModule : IXposedHookLoadPackage {
             wm.addView(root, lp)
             cameraLockOverlay = root
             cameraLockIcon = iconView
-            cameraStatusLabel = statusLabel
+            cameraStatusLabel = null
             cameraRingView = null
             cameraLockParams = lp
         }
@@ -1702,20 +1681,16 @@ class NowBarModule : IXposedHookLoadPackage {
         val lp = cameraLockParams ?: return
         val wm = windowManager ?: return
         val density = overlay.resources.displayMetrics.density
-        icon.viewWidthDp = (faceIdSizeDp * 3.6f).coerceIn(84f, 124f)
+        icon.uiScale = (faceIdSizeDp / 24f).coerceIn(0.8f, 1.45f)
+        icon.showStatusText = faceIdShowLabel
         lp.y = (faceIdOffsetY * density).toInt()
         runCatching { wm.updateViewLayout(overlay, lp) }
     }
 
     private fun setCameraStatusLabel(text: String?) {
-        val lbl = cameraStatusLabel ?: return
-        if (!faceIdShowLabel || text.isNullOrBlank()) {
-            lbl.visibility = View.GONE
-            lbl.text = ""
-        } else {
-            lbl.text = text
-            lbl.visibility = View.VISIBLE
-        }
+        val icon = cameraLockIcon ?: return
+        icon.showStatusText = faceIdShowLabel
+        icon.statusText = if (faceIdShowLabel && !text.isNullOrBlank()) text else null
     }
 
     private fun triggerCameraRingPulse(colorHex: String) {
@@ -1778,8 +1753,8 @@ class NowBarModule : IXposedHookLoadPackage {
         overlay.animate().cancel()
         overlay.alpha = 1f
         overlay.visibility = View.VISIBLE
-        icon.setState(AppleFaceIdView.State.SCANNING)
         setCameraStatusLabel("جاري التعرف...")
+        icon.setState(AppleFaceIdView.State.SCANNING)
     }
 
     private fun onFaceUnlockResult(success: Boolean) {
@@ -1796,16 +1771,16 @@ class NowBarModule : IXposedHookLoadPackage {
         if (success) {
             wasPrivacyLockedForCam = false
             lastFaceEvent = "result: SUCCESS"
-            icon.setState(AppleFaceIdView.State.SUCCESS)
             setCameraStatusLabel("تم الفتح")
+            icon.setState(AppleFaceIdView.State.SUCCESS)
             triggerCameraRingPulse("#34D17A")
             if (faceIdHaptics) overlay.performHapticFeedback(android.view.HapticFeedbackConstants.CLOCK_TICK)
             mainHandler.postDelayed(hideCameraOverlayRunnable, faceIdHideDs * 100L)
         } else {
             lastBiometricFailMs = SystemClock.elapsedRealtime()
             lastFaceEvent = "result: FAILURE"
-            icon.setState(AppleFaceIdView.State.FAILURE)
             setCameraStatusLabel("فشل التعرف")
+            icon.setState(AppleFaceIdView.State.FAILURE)
             triggerCameraRingPulse("#FF5A5F")
             if (faceIdHaptics) overlay.performHapticFeedback(android.view.HapticFeedbackConstants.LONG_PRESS)
             mainHandler.postDelayed({
