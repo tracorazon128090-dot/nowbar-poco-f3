@@ -57,7 +57,14 @@ class AppPickerActivity : AppCompatActivity() {
             text = "تطبيقات Now Bar"
             textSize = 20f
             setTextColor(Color.WHITE)
-            setPadding(dp(4), 0, dp(4), dp(10))
+            setPadding(dp(4), 0, dp(4), dp(4))
+        }
+
+        val hintView = TextView(this).apply {
+            text = "💡 اضغط مطولاً على أي تطبيق لإخفائه على شاشة القفل فقط"
+            textSize = 12f
+            setTextColor(Color.parseColor("#99FFFFFF"))
+            setPadding(dp(4), 0, dp(4), dp(8))
         }
 
         val actionsRow = LinearLayout(this).apply {
@@ -156,6 +163,7 @@ class AppPickerActivity : AppCompatActivity() {
         }
 
         root.addView(headerView)
+        root.addView(hintView)
         root.addView(actionsRow)
         root.addView(searchBox)
         root.addView(listView, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f))
@@ -274,7 +282,34 @@ class AppPickerActivity : AppCompatActivity() {
             }
 
             row.findViewWithTag<TextView>("title").text = entry.label
-            row.findViewWithTag<TextView>("pkg").text = entry.packageName
+            val hideLockSet = prefs.getStringSet("hide_lock_apps", emptySet()) ?: emptySet()
+            val isHiddenOnLock = hideLockSet.contains(entry.packageName)
+            row.findViewWithTag<TextView>("pkg").text = if (isHiddenOnLock) {
+                "${entry.packageName}  •  🔒 مخفي في القفل"
+            } else {
+                entry.packageName
+            }
+            row.setOnLongClickListener {
+                val cur = prefs.getStringSet("hide_lock_apps", emptySet())?.toMutableSet() ?: mutableSetOf()
+                val nowHidden = if (cur.contains(entry.packageName)) {
+                    cur.remove(entry.packageName)
+                    false
+                } else {
+                    cur.add(entry.packageName)
+                    true
+                }
+                prefs.edit().putStringSet("hide_lock_apps", cur).apply()
+                sendBroadcast(Intent(NowBarActions.ACTION_SETTINGS_CHANGED).apply {
+                    putStringArrayListExtra(NowBarActions.EXTRA_HIDE_LOCK_APPS, ArrayList(cur))
+                })
+                adapter.notifyDataSetChanged()
+                Toast.makeText(
+                    this@AppPickerActivity,
+                    if (nowHidden) "🔒 تم إخفاء ${entry.label} في شاشة القفل فقط" else "تم إلغاء الإخفاء في شاشة القفل",
+                    Toast.LENGTH_SHORT
+                ).show()
+                true
+            }
             val sw = row.findViewWithTag<MaterialSwitch>("sw")
             sw.setOnCheckedChangeListener(null)
             sw.isChecked = entry.enabled

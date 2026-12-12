@@ -135,4 +135,5 @@ object NowBarActions {
     const val EXTRA_AUTO_EXPAND = "auto_expand"
     const val EXTRA_HIDE_IN_FG = "hide_in_fg"
     const val EXTRA_SYSTEM_EVENTS = "system_events"
+    const val EXTRA_HIDE_LOCK_APPS = "hide_lock_apps"
 }

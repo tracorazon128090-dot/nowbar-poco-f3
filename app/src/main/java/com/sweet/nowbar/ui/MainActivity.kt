@@ -496,6 +496,8 @@ class MainActivity : AppCompatActivity() {
             putExtra(NowBarActions.EXTRA_AUTO_EXPAND, prefs.getBoolean("auto_expand", false))
             putExtra(NowBarActions.EXTRA_HIDE_IN_FG, prefs.getBoolean("hide_in_fg", false))
             putExtra(NowBarActions.EXTRA_SYSTEM_EVENTS, prefs.getBoolean("system_events", true))
+            val hideLockApps = prefs.getStringSet("hide_lock_apps", emptySet()) ?: emptySet()
+            putStringArrayListExtra(NowBarActions.EXTRA_HIDE_LOCK_APPS, ArrayList(hideLockApps))
         })
         val allowed = prefs.getStringSet("allowed_apps", emptySet()) ?: emptySet()
         sendBroadcast(Intent(NowBarActions.ACTION_ALLOWED_APPS_CHANGED).apply {

@@ -11,6 +11,7 @@ import android.content.Intent
 import android.content.IntentFilter
 import android.content.res.Configuration
 import android.graphics.PixelFormat
+import android.hardware.camera2.CameraManager
 import android.hardware.display.DisplayManager
 import android.media.AudioManager
 import android.os.BatteryManager
@@ -64,6 +65,7 @@ class NowBarModule : IXposedHookLoadPackage {
     private var autoExpand = false
     private var hideInFg = false
     private var systemEvents = true
+    private var hideLockApps: Set<String> = emptySet()
     private var lastRingerMode = -1
     private var lastUserActivityMs = 0L
     private var wasChargingPlugged = false
@@ -341,6 +343,7 @@ class NowBarModule : IXposedHookLoadPackage {
             autoExpand = prefs.getBoolean("auto_expand", false)
             hideInFg = prefs.getBoolean("hide_in_fg", false)
             systemEvents = prefs.getBoolean("system_events", true)
+            hideLockApps = prefs.getStringSet("hide_lock_apps", emptySet())?.toSet() ?: emptySet()
             lockX = prefs.getInt("lock_x", 0)
             lockY = prefs.getInt("lock_y", 180)
             homeX = prefs.getInt("home_x", 0)
@@ -516,6 +519,7 @@ class NowBarModule : IXposedHookLoadPackage {
             isKeyguardShowing = km?.isKeyguardLocked ?: false
             applyWindowPosition()
             registerDisplayListener(context)
+            registerCameraCallback(context)
             registerReceivers(context)
             updateVisibility()
             XposedBridge.log("NowBar: Overlay attached cleanly (locked=$isKeyguardShowing)")
@@ -534,7 +538,9 @@ class NowBarModule : IXposedHookLoadPackage {
             addAction(Intent.ACTION_CONFIGURATION_CHANGED)
             addAction(AudioManager.RINGER_MODE_CHANGED_ACTION)
             addAction(Intent.ACTION_HEADSET_PLUG)
+            addAction(Intent.ACTION_BATTERY_LOW)
             addAction(BluetoothDevice.ACTION_ACL_CONNECTED)
+            addAction(BluetoothDevice.ACTION_ACL_DISCONNECTED)
             addAction(NowBarActions.ACTION_MEDIA_UPDATE)
             addAction(NowBarActions.ACTION_TIMER_UPDATE)
             addAction(NowBarActions.ACTION_CALL_UPDATE)
@@ -602,6 +608,25 @@ class NowBarModule : IXposedHookLoadPackage {
                         }.getOrNull()
                         val name = runCatching { dev?.name }.getOrNull().orEmpty().ifBlank { "Bluetooth" }
                         showTransientSystemEvent("bt", "🎧 $name", "تم الاتصال", "bt")
+                    }
+
+                    BluetoothDevice.ACTION_ACL_DISCONNECTED -> {
+                        if (!systemEvents) return
+                        val dev = runCatching {
+                            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                                intent.getParcelableExtra(BluetoothDevice.EXTRA_DEVICE, BluetoothDevice::class.java)
+                            } else {
+                                @Suppress("DEPRECATION")
+                                intent.getParcelableExtra(BluetoothDevice.EXTRA_DEVICE)
+                            }
+                        }.getOrNull()
+                        val name = runCatching { dev?.name }.getOrNull().orEmpty().ifBlank { "Bluetooth" }
+                        showTransientSystemEvent("bt", "🎧 $name", "تم الفصل", "bt")
+                    }
+
+                    Intent.ACTION_BATTERY_LOW -> {
+                        if (!systemEvents) return
+                        showTransientSystemEvent("batlow", "🪫 بطارية منخفضة", "يفضل توصيل الشاحن", "ringer")
                     }
 
                     Intent.ACTION_BATTERY_CHANGED -> {
@@ -803,6 +828,11 @@ class NowBarModule : IXposedHookLoadPackage {
                         autoExpand = intent.getBooleanExtra(NowBarActions.EXTRA_AUTO_EXPAND, autoExpand)
                         hideInFg = intent.getBooleanExtra(NowBarActions.EXTRA_HIDE_IN_FG, hideInFg)
                         systemEvents = intent.getBooleanExtra(NowBarActions.EXTRA_SYSTEM_EVENTS, systemEvents)
+                        intent.getStringArrayListExtra(NowBarActions.EXTRA_HIDE_LOCK_APPS)?.let {
+                            hideLockApps = it.toSet()
+                            ctx.getSharedPreferences("nowbar_pos", Context.MODE_PRIVATE)
+                                .edit().putStringSet("hide_lock_apps", hideLockApps).apply()
+                        }
                         temporarilyHidden = false
                         lockY = intent.getIntExtra(NowBarActions.EXTRA_LOCK_Y, lockY)
                         homeY = intent.getIntExtra(NowBarActions.EXTRA_HOME_Y, homeY)
@@ -899,6 +929,21 @@ class NowBarModule : IXposedHookLoadPackage {
         }
     }
 
+    private fun registerCameraCallback(context: Context) {
+        val cm = context.getSystemService(Context.CAMERA_SERVICE) as? CameraManager ?: return
+        runCatching {
+            cm.registerAvailabilityCallback(object : CameraManager.AvailabilityCallback() {
+                override fun onCameraUnavailable(cameraId: String) {
+                    if (systemEvents && !isKeyguardShowing && isDisplayInteractiveAndOn(context)) {
+                        mainHandler.post {
+                            showTransientSystemEvent("cam", "📷 الكاميرا قيد الاستخدام", "مؤشر الخصوصية", "bt")
+                        }
+                    }
+                }
+            }, mainHandler)
+        }
+    }
+
     private fun registerDisplayListener(context: Context) {
         val dm = context.getSystemService(Context.DISPLAY_SERVICE) as? DisplayManager ?: return
         dm.registerDisplayListener(object : DisplayManager.DisplayListener {
@@ -972,7 +1017,8 @@ class NowBarModule : IXposedHookLoadPackage {
         val allowAodPeek = aodPeek && isAodScreen && !isBouncerShowing && view.getCardCount() > 0 && !temporarilyHidden
 
         val hiddenForFg = !isKeyguardShowing && isTopAppMatchingCard(ctx, view)
-        val isRealLockScreen = isKeyguardShowing && !isAodOrOff && !isKeyguardOccluded && !isBouncerShowing && statusBarState != 2 && !temporarilyHidden
+        val hiddenForLockApp = isKeyguardShowing && (view.getTopCardPackage()?.let { hideLockApps.contains(it) } == true)
+        val isRealLockScreen = isKeyguardShowing && !isAodOrOff && !isKeyguardOccluded && !isBouncerShowing && !hiddenForLockApp && statusBarState != 2 && !temporarilyHidden
         val isUnlockedStatusBar = !isKeyguardShowing && !isAodOrOff && !isShadeExpanded && !hiddenForFg && statusBarPill && view.hasStatusBarOngoingCard() && !temporarilyHidden
         val isSmartUnlocked = !isKeyguardShowing && !isAodOrOff && !isShadeExpanded && !hiddenForFg && (showOnHome || statusBarPill) && !temporarilyHidden &&
             (isCardExpanded || SystemClock.elapsedRealtime() < smartPeekUntilMs)

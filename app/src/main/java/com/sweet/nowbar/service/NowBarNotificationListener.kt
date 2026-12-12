@@ -100,6 +100,13 @@ class NowBarNotificationListener : NotificationListenerService() {
                             val state = controller.playbackState?.state
                             if (state == PlaybackState.STATE_PLAYING) controls.pause() else controls.play()
                         }
+                        "seek" -> {
+                            val pos = intent.getLongExtra(NowBarActions.EXTRA_POSITION, -1L)
+                            if (pos >= 0L) {
+                                controls.seekTo(pos)
+                                pushMediaUpdate()
+                            }
+                        }
                     }
                 }
             }

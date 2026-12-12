@@ -40,7 +40,7 @@ import android.widget.EditText
 import android.widget.FrameLayout
 import android.widget.ImageView
 import android.widget.LinearLayout
-import android.widget.ProgressBar
+import android.widget.SeekBar
 import android.widget.TextView
 import com.sweet.nowbar.model.NowBarActions
 import com.sweet.nowbar.model.NowBarCard
@@ -232,10 +232,41 @@ class NowBarPillView(context: Context) : FrameLayout(context) {
         setPadding(dp(4), dp(4), dp(4), dp(8))
     }
 
-    private val mediaProgressBar = ProgressBar(context, null, android.R.attr.progressBarStyleHorizontal).apply {
+    private var isSeekingMedia = false
+    private val mediaProgressBar = SeekBar(context).apply {
         max = 1000
         progressTintList = ColorStateList.valueOf(Color.parseColor("#30D158"))
         progressBackgroundTintList = ColorStateList.valueOf(Color.parseColor("#33FFFFFF"))
+        thumbTintList = ColorStateList.valueOf(Color.parseColor("#30D158"))
+        setPadding(dp(4), 0, dp(4), 0)
+        setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
+            override fun onProgressChanged(seekBar: SeekBar?, progress: Int, fromUser: Boolean) {
+                if (fromUser) {
+                    onUserInteraction?.invoke()
+                    val m = cards.getOrNull(currentIndex) as? NowBarCard.Media ?: return
+                    if (m.durationMs > 0L) {
+                        val targetMs = ((progress / 1000.0) * m.durationMs).toLong()
+                        mediaTimeText.text = "${formatMs(targetMs)} / ${formatMs(m.durationMs)}"
+                    }
+                }
+            }
+            override fun onStartTrackingTouch(seekBar: SeekBar?) {
+                isSeekingMedia = true
+                autoCollapseHandler.removeCallbacks(autoCollapseRunnable)
+            }
+            override fun onStopTrackingTouch(seekBar: SeekBar?) {
+                isSeekingMedia = false
+                val m = cards.getOrNull(currentIndex) as? NowBarCard.Media ?: return
+                if (m.durationMs > 0L && seekBar != null) {
+                    val targetMs = ((seekBar.progress / 1000.0) * m.durationMs).toLong()
+                    context.sendBroadcast(Intent(NowBarActions.ACTION_MEDIA_CONTROL).apply {
+                        putExtra(NowBarActions.EXTRA_CMD, "seek")
+                        putExtra(NowBarActions.EXTRA_POSITION, targetMs)
+                    })
+                }
+                scheduleAutoCollapseIfExpanded()
+            }
+        })
     }
 
     private val mediaTimeText = TextView(context).apply {
@@ -329,7 +360,7 @@ class NowBarPillView(context: Context) : FrameLayout(context) {
 
         mediaProgressRow.addView(
             mediaProgressBar,
-            LinearLayout.LayoutParams(0, dp(4), 1f)
+            LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
         )
         mediaProgressRow.addView(mediaTimeText)
 
@@ -915,9 +946,12 @@ class NowBarPillView(context: Context) : FrameLayout(context) {
                 quickPlayBtn.visibility = if (isExpanded) View.GONE else View.VISIBLE
                 expandedInfoText.visibility = View.GONE
                 if (card.durationMs > 0L) {
-                    val ratio = ((card.positionMs.toDouble() / card.durationMs.toDouble()) * 1000.0).toInt().coerceIn(0, 1000)
-                    setProgressSmooth(ratio)
-                    mediaTimeText.text = "${formatMs(card.positionMs)} / ${formatMs(card.durationMs)}"
+                    mediaProgressBar.isEnabled = true
+                    if (!isSeekingMedia) {
+                        val ratio = ((card.positionMs.toDouble() / card.durationMs.toDouble()) * 1000.0).toInt().coerceIn(0, 1000)
+                        setProgressSmooth(ratio)
+                        mediaTimeText.text = "${formatMs(card.positionMs)} / ${formatMs(card.durationMs)}"
+                    }
                     mediaProgressRow.visibility = View.VISIBLE
                 } else {
                     mediaProgressRow.visibility = View.GONE
@@ -951,6 +985,7 @@ class NowBarPillView(context: Context) : FrameLayout(context) {
                 val radius = dp(if (isExpanded) 26 else 32).toFloat()
                 if (isExpanded) {
                     container.background = createPillBackground(true, Color.parseColor("#FF14161D"))
+                    mediaProgressBar.isEnabled = false
                     setProgressSmooth(card.level * 10)
                     mediaTimeText.text = "${card.level}%"
                     mediaProgressRow.visibility = View.VISIBLE
@@ -1048,6 +1083,7 @@ class NowBarPillView(context: Context) : FrameLayout(context) {
                 expandedInfoText.visibility = View.VISIBLE
 
                 if (!isPrivacyLocked && card.maxProgress > 0) {
+                    mediaProgressBar.isEnabled = false
                     val ratio = ((card.progress.toDouble() / card.maxProgress.toDouble()) * 1000.0).toInt().coerceIn(0, 1000)
                     setProgressSmooth(ratio)
                     val pct = (ratio / 10).coerceIn(0, 100)
