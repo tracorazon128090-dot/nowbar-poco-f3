@@ -56,6 +56,10 @@ class NowBarPillView(context: Context) : FrameLayout(context) {
     private var isExpanded = false
     private var allowedVisible = true
     private var isPrivacyLocked = false
+    private var lockIconMode = 0 // 0 = camera only, 1 = card only, 2 = both
+    private var smartPrivacyEnabled = false
+    private var smartPrivacyApps: Set<String> = emptySet()
+    private var activeReplyNotifKey: String = ""
     private var miniMode = false
     private var isAodMode = false
     private var pillTheme = 0
@@ -213,7 +217,7 @@ class NowBarPillView(context: Context) : FrameLayout(context) {
     private val dotsIndicator = TextView(context).apply {
         setTextColor(Color.parseColor("#99FFFFFF"))
         setTextSize(TypedValue.COMPLEX_UNIT_SP, 10.5f)
-        setPadding(dp(6), 0, 0, 0)
+        setPadding(dp(8), 0, dp(2), 0)
     }
 
     private val expandedSection = LinearLayout(context).apply {
@@ -264,6 +268,13 @@ class NowBarPillView(context: Context) : FrameLayout(context) {
         idleWidthDp = 72f
         successWidthDp = 76f
         textSizeSp = 12.5f
+    }
+
+    private val quickRepliesRow = LinearLayout(context).apply {
+        orientation = LinearLayout.HORIZONTAL
+        gravity = Gravity.CENTER
+        visibility = View.GONE
+        setPadding(dp(2), 0, dp(2), dp(6))
     }
 
     private val replyRow = LinearLayout(context).apply {
@@ -332,6 +343,7 @@ class NowBarPillView(context: Context) : FrameLayout(context) {
         override fun onDown(e: MotionEvent): Boolean = true
 
         override fun onLongPress(e: MotionEvent) {
+            if (replyRow.visibility == View.VISIBLE) return
             isDraggingPosition = true
             lastRawX = e.rawX
             lastRawY = e.rawY
@@ -385,7 +397,9 @@ class NowBarPillView(context: Context) : FrameLayout(context) {
     init {
         val artLp = LinearLayout.LayoutParams(dp(34), dp(34)).apply { marginEnd = dp(10) }
         val badgeLp = LinearLayout.LayoutParams(dp(34), dp(34)).apply { marginEnd = dp(10) }
-        val textLp = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
+        val textLp = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply {
+            marginEnd = dp(6)
+        }
         val waveLp = LinearLayout.LayoutParams(dp(18), dp(16)).apply { marginStart = dp(8) }
         val playLp = LinearLayout.LayoutParams(dp(30), dp(30)).apply { marginStart = dp(8) }
 
@@ -418,6 +432,7 @@ class NowBarPillView(context: Context) : FrameLayout(context) {
 
         expandedSection.addView(expandedInfoText)
         expandedSection.addView(mediaProgressRow)
+        expandedSection.addView(quickRepliesRow)
         expandedSection.addView(replyRow)
         expandedSection.addView(controlsRow)
 
@@ -536,16 +551,33 @@ class NowBarPillView(context: Context) : FrameLayout(context) {
             (it is NowBarCard.LiveApp && (it.maxProgress > 0 || it.categoryTag == "delivery" || it.categoryTag == "download"))
     }
 
+    fun setLockIconMode(mode: Int) {
+        val clamped = mode.coerceIn(0, 2)
+        if (lockIconMode != clamped) {
+            lockIconMode = clamped
+            render()
+        }
+    }
+
+    fun setSmartPrivacy(enabled: Boolean, apps: Set<String>) {
+        if (smartPrivacyEnabled != enabled || smartPrivacyApps != apps) {
+            smartPrivacyEnabled = enabled
+            smartPrivacyApps = apps
+            render()
+        }
+    }
+
     fun setPrivacyLocked(locked: Boolean) {
         if (isPrivacyLocked != locked) {
             val wasLocked = isPrivacyLocked
             isPrivacyLocked = locked
             autoCollapseHandler.removeCallbacks(hideUnlockIconRunnable)
+            val showInCard = lockIconMode == 1 || lockIconMode == 2
             if (locked) {
                 unlockAnimActive = false
-                privacyLockIcon.setState(FaceIdLockIconView.State.LOCKED)
+                if (showInCard) privacyLockIcon.setState(FaceIdLockIconView.State.LOCKED)
                 closeReplyBox()
-            } else if (wasLocked) {
+            } else if (wasLocked && showInCard) {
                 unlockAnimActive = true
                 privacyLockIcon.visibility = View.VISIBLE
                 privacyLockIcon.setState(FaceIdLockIconView.State.SUCCESS)
@@ -745,8 +777,9 @@ class NowBarPillView(context: Context) : FrameLayout(context) {
     }
 
     fun closeReplyBox() {
-        if (replyRow.visibility == View.VISIBLE) {
+        if (replyRow.visibility == View.VISIBLE || quickRepliesRow.visibility == View.VISIBLE) {
             replyRow.visibility = View.GONE
+            quickRepliesRow.visibility = View.GONE
             replyInput.setText("")
             replySendBtn.reset()
             replySendBtn.isEnabled = true
@@ -757,10 +790,56 @@ class NowBarPillView(context: Context) : FrameLayout(context) {
         }
     }
 
+    private fun dispatchReply(notifKey: String, txt: String) {
+        if (txt.isEmpty() || replySendBtn.getState() != LoadingSuccessPillView.State.IDLE) return
+        replySendBtn.isEnabled = false
+        replySendBtn.startLoading()
+        context.sendBroadcast(Intent(NowBarActions.ACTION_REPLY_LIVE_APP).apply {
+            putExtra(NowBarActions.EXTRA_NOTIF_KEY, notifKey)
+            putExtra(NowBarActions.EXTRA_REPLY_TEXT, txt)
+        })
+        replyInput.postDelayed({
+            replySendBtn.showSuccess(autoResetAfterMs = 900L)
+        }, 280L)
+        replyInput.postDelayed({
+            replySendBtn.reset()
+            replySendBtn.isEnabled = true
+            closeReplyBox()
+            scheduleAutoCollapseIfExpanded()
+        }, 1050L)
+    }
+
     private fun openReplyBox(notifKey: String) {
+        activeReplyNotifKey = notifKey
         onFocusRequested?.invoke(true)
         replySendBtn.reset()
         replySendBtn.isEnabled = true
+        quickRepliesRow.removeAllViews()
+        val presets = listOf("تمام", "ثواني", "مشغول", "هكلمك")
+        for (p in presets) {
+            val chip = TextView(context).apply {
+                text = p
+                setTextColor(Color.WHITE)
+                setTextSize(TypedValue.COMPLEX_UNIT_SP, 11.5f)
+                setPadding(dp(10), dp(5), dp(10), dp(5))
+                background = GradientDrawable().apply {
+                    setColor(Color.parseColor("#24FFFFFF"))
+                    cornerRadius = dp(14).toFloat()
+                }
+                layoutParams = LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.WRAP_CONTENT,
+                    ViewGroup.LayoutParams.WRAP_CONTENT
+                ).apply {
+                    marginStart = dp(3)
+                    marginEnd = dp(3)
+                }
+                setOnClickListener {
+                    dispatchReply(activeReplyNotifKey, p)
+                }
+            }
+            quickRepliesRow.addView(chip)
+        }
+        quickRepliesRow.visibility = View.VISIBLE
         replyRow.visibility = View.VISIBLE
         replyInput.requestFocus()
         replyInput.postDelayed({
@@ -769,23 +848,7 @@ class NowBarPillView(context: Context) : FrameLayout(context) {
         }, 120L)
         replySendBtn.setOnClickListener {
             val txt = replyInput.text?.toString()?.trim().orEmpty()
-            if (txt.isNotEmpty() && replySendBtn.getState() == LoadingSuccessPillView.State.IDLE) {
-                replySendBtn.isEnabled = false
-                replySendBtn.startLoading()
-                context.sendBroadcast(Intent(NowBarActions.ACTION_REPLY_LIVE_APP).apply {
-                    putExtra(NowBarActions.EXTRA_NOTIF_KEY, notifKey)
-                    putExtra(NowBarActions.EXTRA_REPLY_TEXT, txt)
-                })
-                replyInput.postDelayed({
-                    replySendBtn.showSuccess(autoResetAfterMs = 900L)
-                }, 320L)
-                replyInput.postDelayed({
-                    replySendBtn.reset()
-                    replySendBtn.isEnabled = true
-                    closeReplyBox()
-                    scheduleAutoCollapseIfExpanded()
-                }, 1100L)
-            }
+            dispatchReply(activeReplyNotifKey, txt)
         }
     }
 
@@ -890,9 +953,10 @@ class NowBarPillView(context: Context) : FrameLayout(context) {
             compactTitle.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f)
             compactTitle.maxWidth = dp(105)
         } else {
-            container.setPadding(dp(12), dp(7), dp(12), dp(7))
+            container.setPadding(dp(14), dp(8), dp(14), dp(8))
             compactTitle.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13.5f)
-            compactTitle.maxWidth = dp(175)
+            compactTitle.maxWidth = dp(168)
+            compactSub.maxWidth = dp(168)
         }
         stackPeek.visibility = if (!isExpanded && !isSlimMini && cards.size > 1) View.VISIBLE else View.GONE
         dotsIndicator.text = if (cards.size > 1) "${currentIndex + 1}/${cards.size}" else ""
@@ -1130,8 +1194,11 @@ class NowBarPillView(context: Context) : FrameLayout(context) {
                 waveformView.setPlaying(false)
                 waveformView.visibility = View.GONE
                 quickPlayBtn.visibility = View.GONE
-                privacyLockIcon.visibility = if ((isPrivacyLocked || unlockAnimActive) && !isSlimMini) View.VISIBLE else View.GONE
-                if (isPrivacyLocked && !unlockAnimActive) {
+                val hideForSmartPrivacy = smartPrivacyEnabled && smartPrivacyApps.contains(card.packageName)
+                val maskBody = isPrivacyLocked || hideForSmartPrivacy
+                val showLockInCard = (lockIconMode == 1 || lockIconMode == 2) && (isPrivacyLocked || unlockAnimActive) && !isSlimMini
+                privacyLockIcon.visibility = if (showLockInCard) View.VISIBLE else View.GONE
+                if (showLockInCard && isPrivacyLocked && !unlockAnimActive) {
                     privacyLockIcon.setState(FaceIdLockIconView.State.LOCKED)
                 }
 
@@ -1140,24 +1207,25 @@ class NowBarPillView(context: Context) : FrameLayout(context) {
                     "download" -> "⬇️ "
                     else -> ""
                 }
-                compactTitle.text = if (isPrivacyLocked) card.appName else "$prefix${card.title.ifBlank { card.appName }}"
+                compactTitle.text = if (maskBody) card.appName else "$prefix${card.title.ifBlank { card.appName }}"
                 val relTime = formatRelativeTime(card.postedAtMs)
                 val appWithTime = if (relTime.isNotEmpty()) "${card.appName} • $relTime" else card.appName
                 compactSub.text = when {
-                    isPrivacyLocked -> "🔒 افتح القفل لعرض الرسالة"
+                    isPrivacyLocked -> "افتح القفل لعرض الرسالة"
+                    hideForSmartPrivacy -> "محتوى مخفي (خصوصية)"
                     isExpanded -> appWithTime
                     else -> card.text.ifBlank { card.appName }
                 }
                 compactSub.visibility = if (isSlimMini) View.GONE else View.VISIBLE
 
-                expandedInfoText.text = if (isPrivacyLocked) {
-                    "🔒 افتح القفل بالبصمة أو الوجه لعرض الرسالة والرد"
-                } else {
-                    card.text.ifBlank { card.appName }
+                expandedInfoText.text = when {
+                    isPrivacyLocked -> "افتح القفل بالبصمة أو الوجه لعرض الرسالة والرد"
+                    hideForSmartPrivacy -> "المحتوى مخفي حسب وضع الخصوصية الذكية"
+                    else -> card.text.ifBlank { card.appName }
                 }
                 expandedInfoText.visibility = View.VISIBLE
 
-                if (!isPrivacyLocked && card.maxProgress > 0) {
+                if (!maskBody && card.maxProgress > 0) {
                     mediaProgressBar.isEnabled = false
                     val ratio = ((card.progress.toDouble() / card.maxProgress.toDouble()) * 1000.0).toInt().coerceIn(0, 1000)
                     setProgressSmooth(ratio)
@@ -1182,7 +1250,16 @@ class NowBarPillView(context: Context) : FrameLayout(context) {
                         openReplyBox(card.notifKey)
                     })
                 }
-                if (card.otpCode.isNotBlank() && !isPrivacyLocked) {
+                if (card.hasMarkRead && !isPrivacyLocked) {
+                    controlsRow.addView(createTextChip("مقروء") {
+                        closeReplyBox()
+                        context.sendBroadcast(Intent(NowBarActions.ACTION_MARK_READ_LIVE_APP).apply {
+                            putExtra(NowBarActions.EXTRA_NOTIF_KEY, card.notifKey)
+                        })
+                        removeCard(card.id)
+                    })
+                }
+                if (card.otpCode.isNotBlank() && !maskBody) {
                     val otpBtn = CopyButtonPillView(context).apply {
                         idleText = card.otpCode
                         copiedText = "تم"
@@ -1217,6 +1294,24 @@ class NowBarPillView(context: Context) : FrameLayout(context) {
                     }
                     collapse()
                 })
+                val snoozeChip = createTextChip("كتم 15د") {
+                    closeReplyBox()
+                    context.sendBroadcast(Intent(NowBarActions.ACTION_SNOOZE_APP).apply {
+                        putExtra(NowBarActions.EXTRA_PACKAGE, card.packageName)
+                        putExtra(NowBarActions.EXTRA_SNOOZE_MS, 15 * 60_000L)
+                    })
+                    removeCard(card.id)
+                }
+                snoozeChip.setOnLongClickListener {
+                    closeReplyBox()
+                    context.sendBroadcast(Intent(NowBarActions.ACTION_SNOOZE_APP).apply {
+                        putExtra(NowBarActions.EXTRA_PACKAGE, card.packageName)
+                        putExtra(NowBarActions.EXTRA_SNOOZE_MS, 60 * 60_000L)
+                    })
+                    removeCard(card.id)
+                    true
+                }
+                controlsRow.addView(snoozeChip)
                 val deleteChip = createTextChip("حذف") {
                     closeReplyBox()
                     context.sendBroadcast(Intent(NowBarActions.ACTION_DISMISS_LIVE_APP).apply {

@@ -7,8 +7,10 @@ import de.robv.android.xposed.XposedBridge
 import de.robv.android.xposed.XposedHelpers
 
 /**
- * Hides notifications from user-selected apps in the middle Lock Screen shade
- * so they appear only in our bottom NowBar without duplicate copies.
+ * Hides notifications from user-selected apps ONLY on the closed lock screen
+ * so they appear in NowBar without duplicate copies — while keeping the
+ * phone's original notifications fully visible when the shade is expanded
+ * or the device is unlocked.
  */
 object AxDynamicBarHooks {
 
@@ -18,7 +20,15 @@ object AxDynamicBarHooks {
     @Volatile
     var hideLockDuplicates: Boolean = true
 
-    fun install(classLoader: ClassLoader, contextProvider: () -> Context?) {
+    @Volatile
+    private var shouldHideOnClosedLockScreen: () -> Boolean = { false }
+
+    fun install(
+        classLoader: ClassLoader,
+        contextProvider: () -> Context?,
+        isClosedLockScreen: () -> Boolean
+    ) {
+        shouldHideOnClosedLockScreen = isClosedLockScreen
         hookHideLockDuplicates(classLoader)
     }
 
@@ -40,6 +50,8 @@ object AxDynamicBarHooks {
                 object : XC_MethodHook() {
                     override fun beforeHookedMethod(param: MethodHookParam) {
                         if (!hideLockDuplicates || allowedApps.isEmpty()) return
+                        // Critical fix: NEVER hide original notifications when unlocked or when shade is open
+                        if (!shouldHideOnClosedLockScreen()) return
                         val entry = param.args[0] ?: return
                         val sbn = runCatching {
                             XposedHelpers.getObjectField(entry, "mSbn") as? StatusBarNotification
@@ -50,7 +62,7 @@ object AxDynamicBarHooks {
                     }
                 }
             )
-            XposedBridge.log("NowBar: Hooked KeyguardNotificationVisibilityProviderImpl.shouldHideNotification")
+            XposedBridge.log("NowBar: Hooked KeyguardNotificationVisibilityProviderImpl.shouldHideNotification (lock-only)")
         }.onFailure {
             XposedBridge.log("NowBar: hideLockDuplicates hook skipped: ${it.message}")
         }

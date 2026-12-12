@@ -412,6 +412,27 @@ class MainActivity : AppCompatActivity() {
             })
         }
 
+        val autoDismissReplySwitch = makeSwitch("إخفاء الإشعار تلقائياً بعد إرسال الرد", "auto_dismiss_reply", true)
+        val smartPrivacySwitch = makeSwitch("الخصوصية الذكية (إخفاء نص التطبيقات المخفية دائماً)", "smart_privacy", false)
+        val lockIconModeNames = arrayOf("فوق عند الكاميرا فقط", "داخل الكارت فقط", "فوق الكاميرا + داخل الكارت")
+        val lockIconModeBtn = MaterialButton(this).apply {
+            val cur = prefs.getInt("lock_icon_mode", 0).coerceIn(0, 2)
+            text = "موضع أيقونة القفل: ${lockIconModeNames[cur]}"
+            setOnClickListener {
+                val next = (prefs.getInt("lock_icon_mode", 0) + 1) % lockIconModeNames.size
+                prefs.edit().putInt("lock_icon_mode", next).apply()
+                text = "موضع أيقونة القفل: ${lockIconModeNames[next]}"
+                pushSettings()
+            }
+        }
+        val testFaceIdBtn = MaterialButton(this).apply {
+            text = "🔐 تجربة أيقونة القفل حول الكاميرا"
+            setOnClickListener {
+                sendBroadcast(Intent(NowBarActions.ACTION_TEST_FACE_ID))
+                Toast.makeText(this@MainActivity, "بص فوق عند الكاميرا: مقفول ← مسح ← نجاح ← فشل", Toast.LENGTH_SHORT).show()
+            }
+        }
+
         val showAsNotchSwitch = makeSwitch("Show as Notch (ملتصق بالحافة العلوية)", "show_as_notch", false)
         val autoColorSwitch = makeSwitch("تلوين تلقائي من أيقونة التطبيق (Auto Color)", "auto_color", true)
         val quickAnimSwitch = makeSwitch("أنيميشن سريع (Quick Animations)", "quick_anim", false)
@@ -426,6 +447,9 @@ class MainActivity : AppCompatActivity() {
         tabGeneral.addView(homeSwitch)
         tabGeneral.addView(hideDupSwitch)
         tabGeneral.addView(hideLockContentSwitch)
+        tabGeneral.addView(smartPrivacySwitch)
+        tabGeneral.addView(autoDismissReplySwitch)
+        tabGeneral.addView(lockIconModeBtn)
         tabGeneral.addView(aodPeekSwitch)
         tabGeneral.addView(notifStatusView)
         tabGeneral.addView(makeRow(grantNotifBtn, appPickerBtn))
@@ -455,6 +479,7 @@ class MainActivity : AppCompatActivity() {
 
         tabDiag.addView(makeSection("التشخيص والتحكم بالنظام"))
         tabDiag.addView(makeRow(diagBtn, copyDiagBtn))
+        tabDiag.addView(testFaceIdBtn)
         tabDiag.addView(makeRow(exportBtn, importBtn))
         tabDiag.addView(makeRow(restartSysUiBtn, resetBtn))
         tabDiag.addView(diagStatusView)
@@ -548,6 +573,9 @@ class MainActivity : AppCompatActivity() {
             putExtra(NowBarActions.EXTRA_AUTO_EXPAND, prefs.getBoolean("auto_expand", false))
             putExtra(NowBarActions.EXTRA_HIDE_IN_FG, prefs.getBoolean("hide_in_fg", false))
             putExtra(NowBarActions.EXTRA_SYSTEM_EVENTS, prefs.getBoolean("system_events", true))
+            putExtra(NowBarActions.EXTRA_LOCK_ICON_MODE, prefs.getInt("lock_icon_mode", 0))
+            putExtra(NowBarActions.EXTRA_AUTO_DISMISS_REPLY, prefs.getBoolean("auto_dismiss_reply", true))
+            putExtra(NowBarActions.EXTRA_SMART_PRIVACY, prefs.getBoolean("smart_privacy", false))
             val hideLockApps = prefs.getStringSet("hide_lock_apps", emptySet()) ?: emptySet()
             putStringArrayListExtra(NowBarActions.EXTRA_HIDE_LOCK_APPS, ArrayList(hideLockApps))
         })

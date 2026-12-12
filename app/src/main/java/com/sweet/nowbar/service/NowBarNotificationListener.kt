@@ -31,6 +31,8 @@ class NowBarNotificationListener : NotificationListenerService() {
     private val lastLiveSigs = ConcurrentHashMap<String, String>()
     private val activeCallKeys = ConcurrentHashMap.newKeySet<String>()
     private val appIconCache = ConcurrentHashMap<String, ByteArray>()
+    private val recentlyRepliedKeys = ConcurrentHashMap<String, Long>()
+    private val snoozedAppsUntil = ConcurrentHashMap<String, Long>()
 
     private val sessionListener = MediaSessionManager.OnActiveSessionsChangedListener { controllers ->
         bindTopController(controllers)
@@ -90,6 +92,46 @@ class NowBarNotificationListener : NotificationListenerService() {
                     val replyText = intent.getStringExtra(NowBarActions.EXTRA_REPLY_TEXT) ?: return
                     val sbn = activeNotifs[key] ?: return
                     sendInlineReply(sbn, replyText)
+                    val autoDismiss = getSharedPreferences("nowbar_prefs", Context.MODE_PRIVATE)
+                        .getBoolean("auto_dismiss_reply", true)
+                    if (autoDismiss) {
+                        val suppressUntil = System.currentTimeMillis() + 3200L
+                        recentlyRepliedKeys[key] = suppressUntil
+                        activeNotifs.remove(key)
+                        lastLiveSigs.remove(key)
+                        runCatching { cancelNotification(key) }
+                        sendBroadcast(Intent(NowBarActions.ACTION_LIVE_APP_UPDATE).apply {
+                            putExtra(NowBarActions.EXTRA_ACTIVE, false)
+                            putExtra(NowBarActions.EXTRA_NOTIF_KEY, key)
+                        })
+                    }
+                }
+                NowBarActions.ACTION_MARK_READ_LIVE_APP -> {
+                    val key = intent.getStringExtra(NowBarActions.EXTRA_NOTIF_KEY) ?: return
+                    val sbn = activeNotifs[key] ?: return
+                    sendMarkAsRead(sbn)
+                    recentlyRepliedKeys[key] = System.currentTimeMillis() + 3200L
+                    activeNotifs.remove(key)
+                    lastLiveSigs.remove(key)
+                    runCatching { cancelNotification(key) }
+                    sendBroadcast(Intent(NowBarActions.ACTION_LIVE_APP_UPDATE).apply {
+                        putExtra(NowBarActions.EXTRA_ACTIVE, false)
+                        putExtra(NowBarActions.EXTRA_NOTIF_KEY, key)
+                    })
+                }
+                NowBarActions.ACTION_SNOOZE_APP -> {
+                    val pkg = intent.getStringExtra(NowBarActions.EXTRA_PACKAGE) ?: return
+                    val durMs = intent.getLongExtra(NowBarActions.EXTRA_SNOOZE_MS, 15 * 60_000L).coerceAtLeast(60_000L)
+                    snoozedAppsUntil[pkg] = System.currentTimeMillis() + durMs
+                    val toRemove = activeNotifs.entries.filter { it.value.packageName == pkg }.map { it.key }
+                    for (k in toRemove) {
+                        activeNotifs.remove(k)
+                        lastLiveSigs.remove(k)
+                        sendBroadcast(Intent(NowBarActions.ACTION_LIVE_APP_UPDATE).apply {
+                            putExtra(NowBarActions.EXTRA_ACTIVE, false)
+                            putExtra(NowBarActions.EXTRA_NOTIF_KEY, k)
+                        })
+                    }
                 }
                 NowBarActions.ACTION_MEDIA_CONTROL -> {
                     val controller = activeController ?: return
@@ -131,6 +173,8 @@ class NowBarNotificationListener : NotificationListenerService() {
             addAction(NowBarActions.ACTION_CLEAR_ALL_LIVE)
             addAction(NowBarActions.ACTION_OPEN_LIVE_APP)
             addAction(NowBarActions.ACTION_REPLY_LIVE_APP)
+            addAction(NowBarActions.ACTION_MARK_READ_LIVE_APP)
+            addAction(NowBarActions.ACTION_SNOOZE_APP)
         }
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
             registerReceiver(commandReceiver, filter, Context.RECEIVER_EXPORTED)
@@ -283,10 +327,16 @@ class NowBarNotificationListener : NotificationListenerService() {
             }
         }
         val list = runCatching { activeNotifications }.getOrNull().orEmpty()
+        val nowMs = System.currentTimeMillis()
 
         val currentKeys = HashSet<String>()
         for (sbn in list) {
             if (!allowed.contains(sbn.packageName)) continue
+            val snoozeUntil = snoozedAppsUntil[sbn.packageName]
+            if (snoozeUntil != null) {
+                if (nowMs < snoozeUntil) continue
+                snoozedAppsUntil.remove(sbn.packageName)
+            }
             if (sbn.notification.flags and Notification.FLAG_GROUP_SUMMARY != 0) continue
             if (sbn.notification.category == Notification.CATEGORY_CALL) continue
             val extras = sbn.notification.extras
@@ -302,15 +352,21 @@ class NowBarNotificationListener : NotificationListenerService() {
             if (ignoreNonRemovable && isNonRemovable && maxProgress <= 0 && categoryTag.isEmpty()) {
                 continue
             }
+            val suppressUntil = recentlyRepliedKeys[sbn.key]
+            if (suppressUntil != null) {
+                if (nowMs < suppressUntil) continue
+                recentlyRepliedKeys.remove(sbn.key)
+            }
             currentKeys.add(sbn.key)
             activeNotifs[sbn.key] = sbn
             val hasReply = findReplyAction(sbn.notification) != null
+            val hasMarkRead = findMarkReadAction(sbn.notification) != null
             val appName = runCatching {
                 val ai = packageManager.getApplicationInfo(sbn.packageName, 0)
                 packageManager.getApplicationLabel(ai).toString()
             }.getOrDefault(sbn.packageName)
 
-            val sig = "$title|$bodyText|$progress|$maxProgress|$otpCode|$categoryTag|$hasReply"
+            val sig = "$title|$bodyText|$progress|$maxProgress|$otpCode|$categoryTag|$hasReply|$hasMarkRead"
             if (lastLiveSigs[sbn.key] == sig) continue
             lastLiveSigs[sbn.key] = sig
 
@@ -325,6 +381,7 @@ class NowBarNotificationListener : NotificationListenerService() {
                 putExtra(NowBarActions.EXTRA_PROGRESS, progress)
                 putExtra(NowBarActions.EXTRA_PROGRESS_MAX, maxProgress)
                 putExtra(NowBarActions.EXTRA_HAS_REPLY, hasReply)
+                putExtra(NowBarActions.EXTRA_HAS_MARK_READ, hasMarkRead)
                 putExtra(NowBarActions.EXTRA_OTP_CODE, otpCode)
                 putExtra(NowBarActions.EXTRA_CATEGORY_TAG, categoryTag)
                 putExtra(NowBarActions.EXTRA_POSTED_AT, sbn.postTime)
@@ -399,6 +456,29 @@ class NowBarNotificationListener : NotificationListenerService() {
             if (ri != null) return action to ri
         }
         return null
+    }
+
+    private fun findMarkReadAction(notif: Notification): Notification.Action? {
+        val actions = notif.actions ?: return null
+        for (action in actions) {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P &&
+                action.semanticAction == Notification.Action.SEMANTIC_ACTION_MARK_AS_READ
+            ) {
+                return action
+            }
+            val t = action.title?.toString()?.lowercase().orEmpty()
+            if (t.contains("read") || t.contains("مقروء") || t.contains("قراءة")) {
+                return action
+            }
+        }
+        return null
+    }
+
+    private fun sendMarkAsRead(sbn: StatusBarNotification) {
+        val action = findMarkReadAction(sbn.notification) ?: return
+        runCatching {
+            action.actionIntent.send()
+        }
     }
 
     private fun sendInlineReply(sbn: StatusBarNotification, replyText: String) {

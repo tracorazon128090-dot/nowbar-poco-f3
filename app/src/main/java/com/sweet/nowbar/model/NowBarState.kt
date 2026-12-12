@@ -62,7 +62,8 @@ sealed class NowBarCard(val id: String) {
         val otpCode: String = "",
         val categoryTag: String = "",
         val postedAtMs: Long = 0L,
-        val contentIntent: PendingIntent? = null
+        val contentIntent: PendingIntent? = null,
+        val hasMarkRead: Boolean = false
     ) : NowBarCard("live_$notifKey")
 }
 
@@ -75,6 +76,9 @@ object NowBarActions {
     const val ACTION_CLEAR_ALL_LIVE = "com.sweet.nowbar.ACTION_CLEAR_ALL_LIVE"
     const val ACTION_OPEN_LIVE_APP = "com.sweet.nowbar.ACTION_OPEN_LIVE_APP"
     const val ACTION_REPLY_LIVE_APP = "com.sweet.nowbar.ACTION_REPLY_LIVE_APP"
+    const val ACTION_MARK_READ_LIVE_APP = "com.sweet.nowbar.ACTION_MARK_READ_LIVE_APP"
+    const val ACTION_SNOOZE_APP = "com.sweet.nowbar.ACTION_SNOOZE_APP"
+    const val ACTION_TEST_FACE_ID = "com.sweet.nowbar.ACTION_TEST_FACE_ID"
     const val ACTION_ALLOWED_APPS_CHANGED = "com.sweet.nowbar.ACTION_ALLOWED_APPS_CHANGED"
     const val ACTION_MEDIA_CONTROL = "com.sweet.nowbar.ACTION_MEDIA_CONTROL"
     const val ACTION_SETTINGS_CHANGED = "com.sweet.nowbar.ACTION_SETTINGS_CHANGED"
@@ -104,6 +108,8 @@ object NowBarActions {
     const val EXTRA_NOTIF_KEY = "notif_key"
     const val EXTRA_CONTENT_INTENT = "content_intent"
     const val EXTRA_HAS_REPLY = "has_reply"
+    const val EXTRA_HAS_MARK_READ = "has_mark_read"
+    const val EXTRA_SNOOZE_MS = "snooze_ms"
     const val EXTRA_OTP_CODE = "otp_code"
     const val EXTRA_CATEGORY_TAG = "category_tag"
     const val EXTRA_POSTED_AT = "posted_at_ms"
@@ -136,4 +142,7 @@ object NowBarActions {
     const val EXTRA_HIDE_IN_FG = "hide_in_fg"
     const val EXTRA_SYSTEM_EVENTS = "system_events"
     const val EXTRA_HIDE_LOCK_APPS = "hide_lock_apps"
+    const val EXTRA_LOCK_ICON_MODE = "lock_icon_mode"
+    const val EXTRA_AUTO_DISMISS_REPLY = "auto_dismiss_reply"
+    const val EXTRA_SMART_PRIVACY = "smart_privacy"
 }

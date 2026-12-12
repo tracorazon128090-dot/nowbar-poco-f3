@@ -39,6 +39,12 @@ class NowBarModule : IXposedHookLoadPackage {
     private var pillView: NowBarPillView? = null
     private var windowManager: WindowManager? = null
     private var windowParams: WindowManager.LayoutParams? = null
+    private var cameraLockOverlay: android.widget.FrameLayout? = null
+    private var cameraLockIcon: FaceIdLockIconView? = null
+    private var cameraRingView: View? = null
+    private var wasPrivacyLockedForCam = false
+    private var lockIconMode = 0
+    private var smartPrivacyEnabled = false
     private var isKeyguardShowing = false
     private var isDozing = false
     private var dozeAmount = 0f
@@ -120,7 +126,11 @@ class NowBarModule : IXposedHookLoadPackage {
         if (lpparam.packageName != "com.android.systemui") return
         XposedBridge.log("NowBar: Loaded inside com.android.systemui")
 
-        AxDynamicBarHooks.install(lpparam.classLoader) { systemContext }
+        AxDynamicBarHooks.install(
+            lpparam.classLoader,
+            { systemContext },
+            { isKeyguardShowing && !isShadeExpanded && statusBarState != 2 }
+        )
         hookSystemUIStart(lpparam.classLoader)
         hookKeyguardState(lpparam.classLoader)
     }
@@ -347,6 +357,8 @@ class NowBarModule : IXposedHookLoadPackage {
             autoExpand = prefs.getBoolean("auto_expand", false)
             hideInFg = prefs.getBoolean("hide_in_fg", false)
             systemEvents = prefs.getBoolean("system_events", true)
+            lockIconMode = prefs.getInt("lock_icon_mode", 0)
+            smartPrivacyEnabled = prefs.getBoolean("smart_privacy", false)
             hideLockApps = prefs.getStringSet("hide_lock_apps", emptySet())?.toSet() ?: emptySet()
             lockX = prefs.getInt("lock_x", 0)
             lockY = prefs.getInt("lock_y", 180)
@@ -518,7 +530,10 @@ class NowBarModule : IXposedHookLoadPackage {
             windowManager = wm
             windowParams = lp
             pillView = view
+            view.setLockIconMode(lockIconMode)
+            view.setSmartPrivacy(smartPrivacyEnabled, hideLockApps)
             view.setAppearancePrefs(edgeRounding, maxWidthPct, maxTextLines, showAsNotch, quickAnim, autoColor)
+            attachCameraLockOverlay(context, wm)
             val km = context.getSystemService(Context.KEYGUARD_SERVICE) as? KeyguardManager
             isKeyguardShowing = km?.isKeyguardLocked ?: false
             applyWindowPosition()
@@ -551,6 +566,7 @@ class NowBarModule : IXposedHookLoadPackage {
             addAction(NowBarActions.ACTION_LIVE_APP_UPDATE)
             addAction(NowBarActions.ACTION_ALLOWED_APPS_CHANGED)
             addAction(NowBarActions.ACTION_SETTINGS_CHANGED)
+            addAction(NowBarActions.ACTION_TEST_FACE_ID)
             addAction(NowBarActions.ACTION_PING_DIAGNOSTICS)
         }
 
@@ -787,7 +803,8 @@ class NowBarModule : IXposedHookLoadPackage {
                                 otpCode = intent.getStringExtra(NowBarActions.EXTRA_OTP_CODE) ?: "",
                                 categoryTag = categoryTag,
                                 postedAtMs = intent.getLongExtra(NowBarActions.EXTRA_POSTED_AT, System.currentTimeMillis()),
-                                contentIntent = pi
+                                contentIntent = pi,
+                                hasMarkRead = intent.getBooleanExtra(NowBarActions.EXTRA_HAS_MARK_READ, false)
                             )
                         )
                         val glow = when {
@@ -832,6 +849,8 @@ class NowBarModule : IXposedHookLoadPackage {
                         autoExpand = intent.getBooleanExtra(NowBarActions.EXTRA_AUTO_EXPAND, autoExpand)
                         hideInFg = intent.getBooleanExtra(NowBarActions.EXTRA_HIDE_IN_FG, hideInFg)
                         systemEvents = intent.getBooleanExtra(NowBarActions.EXTRA_SYSTEM_EVENTS, systemEvents)
+                        lockIconMode = intent.getIntExtra(NowBarActions.EXTRA_LOCK_ICON_MODE, lockIconMode).coerceIn(0, 2)
+                        smartPrivacyEnabled = intent.getBooleanExtra(NowBarActions.EXTRA_SMART_PRIVACY, smartPrivacyEnabled)
                         intent.getStringArrayListExtra(NowBarActions.EXTRA_HIDE_LOCK_APPS)?.let {
                             hideLockApps = it.toSet()
                             ctx.getSharedPreferences("nowbar_pos", Context.MODE_PRIVATE)
@@ -858,14 +877,22 @@ class NowBarModule : IXposedHookLoadPackage {
                             .putBoolean("auto_expand", autoExpand)
                             .putBoolean("hide_in_fg", hideInFg)
                             .putBoolean("system_events", systemEvents)
+                            .putInt("lock_icon_mode", lockIconMode)
+                            .putBoolean("smart_privacy", smartPrivacyEnabled)
                             .apply()
                         val scale = intent.getFloatExtra(NowBarActions.EXTRA_PILL_SCALE, 1.0f)
                         view.setPillScale(scale)
                         val theme = intent.getIntExtra(NowBarActions.EXTRA_PILL_THEME, 0)
                         view.setPillTheme(theme)
+                        view.setLockIconMode(lockIconMode)
+                        view.setSmartPrivacy(smartPrivacyEnabled, hideLockApps)
                         view.setAppearancePrefs(edgeRounding, maxWidthPct, maxTextLines, showAsNotch, quickAnim, autoColor)
                         applyWindowPosition()
                         updateVisibility()
+                    }
+
+                    NowBarActions.ACTION_TEST_FACE_ID -> {
+                        playCameraFaceIdDemo()
                     }
 
                     NowBarActions.ACTION_PING_DIAGNOSTICS -> {
@@ -1041,6 +1068,7 @@ class NowBarModule : IXposedHookLoadPackage {
 
         val privacyLocked = isKeyguardShowing && hideLockContent && (km?.isDeviceLocked ?: false)
         view.setPrivacyLocked(privacyLocked)
+        updateCameraLockOverlay(privacyLocked, displayOn && !isAodScreen)
         mainHandler.removeCallbacks(lockPrivacyPollRunnable)
         if (privacyLocked && displayOn) {
             mainHandler.postDelayed(lockPrivacyPollRunnable, 800L)
@@ -1052,5 +1080,130 @@ class NowBarModule : IXposedHookLoadPackage {
             view.closeReplyBox()
             view.collapse()
         }
+    }
+
+    private fun attachCameraLockOverlay(context: Context, wm: WindowManager) {
+        if (cameraLockOverlay != null) return
+        val density = context.resources.displayMetrics.density
+        val sizePx = (46 * density).toInt()
+        val ringView = View(context).apply {
+            background = android.graphics.drawable.GradientDrawable().apply {
+                shape = android.graphics.drawable.GradientDrawable.OVAL
+                setColor(android.graphics.Color.TRANSPARENT)
+                setStroke((2.5f * density).toInt().coerceAtLeast(2), android.graphics.Color.parseColor("#34D17A"))
+            }
+            alpha = 0f
+        }
+        val iconView = FaceIdLockIconView(context).apply {
+            iconSizeDp = 24f
+            strokeWidthDp = 2.1f
+            showFrameCorners = true
+            setState(FaceIdLockIconView.State.LOCKED)
+        }
+        val pill = android.widget.FrameLayout(context).apply {
+            background = android.graphics.drawable.GradientDrawable().apply {
+                setColor(android.graphics.Color.parseColor("#F0101218"))
+                cornerRadius = 26 * density
+                setStroke((1 * density).toInt().coerceAtLeast(1), android.graphics.Color.parseColor("#33FFFFFF"))
+            }
+            val padH = (12 * density).toInt()
+            val padV = (5 * density).toInt()
+            setPadding(padH, padV, padH, padV)
+            addView(ringView, android.widget.FrameLayout.LayoutParams(sizePx, sizePx, Gravity.CENTER))
+            addView(iconView, android.widget.FrameLayout.LayoutParams(
+                android.view.ViewGroup.LayoutParams.WRAP_CONTENT,
+                android.view.ViewGroup.LayoutParams.WRAP_CONTENT,
+                Gravity.CENTER
+            ))
+            visibility = View.GONE
+        }
+        val lp = WindowManager.LayoutParams(
+            WindowManager.LayoutParams.WRAP_CONTENT,
+            WindowManager.LayoutParams.WRAP_CONTENT,
+            2024,
+            WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or
+                WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE or
+                WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN or
+                WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS or
+                WindowManager.LayoutParams.FLAG_SHOW_WHEN_LOCKED,
+            PixelFormat.TRANSLUCENT
+        ).apply {
+            gravity = Gravity.TOP or Gravity.CENTER_HORIZONTAL
+            y = (6 * density).toInt()
+            layoutInDisplayCutoutMode = WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_ALWAYS
+        }
+        runCatching {
+            wm.addView(pill, lp)
+            cameraLockOverlay = pill
+            cameraLockIcon = iconView
+            cameraRingView = ringView
+        }
+    }
+
+    private fun triggerCameraRingPulse(colorHex: String) {
+        val ring = cameraRingView ?: return
+        (ring.background as? android.graphics.drawable.GradientDrawable)?.setStroke(
+            (2.5f * ring.resources.displayMetrics.density).toInt().coerceAtLeast(2),
+            android.graphics.Color.parseColor(colorHex)
+        )
+        ring.animate().cancel()
+        ring.scaleX = 0.72f
+        ring.scaleY = 0.72f
+        ring.alpha = 0.95f
+        ring.animate()
+            .scaleX(1.38f)
+            .scaleY(1.38f)
+            .alpha(0f)
+            .setDuration(620L)
+            .start()
+    }
+
+    private val hideCameraOverlayRunnable = Runnable {
+        cameraLockOverlay?.visibility = View.GONE
+    }
+
+    private fun updateCameraLockOverlay(privacyLocked: Boolean, screenAwake: Boolean) {
+        val overlay = cameraLockOverlay ?: return
+        val icon = cameraLockIcon ?: return
+        val showAtCamera = lockIconMode == 0 || lockIconMode == 2
+        if (!showAtCamera || !moduleEnabled) {
+            wasPrivacyLockedForCam = privacyLocked
+            overlay.visibility = View.GONE
+            return
+        }
+        mainHandler.removeCallbacks(hideCameraOverlayRunnable)
+        if (privacyLocked && screenAwake && (isKeyguardShowing || isBouncerShowing)) {
+            wasPrivacyLockedForCam = true
+            overlay.visibility = View.VISIBLE
+            icon.setState(if (isBouncerShowing) FaceIdLockIconView.State.SCANNING else FaceIdLockIconView.State.LOCKED)
+        } else if (wasPrivacyLockedForCam && !privacyLocked && screenAwake) {
+            wasPrivacyLockedForCam = false
+            overlay.visibility = View.VISIBLE
+            icon.setState(FaceIdLockIconView.State.SUCCESS)
+            triggerCameraRingPulse("#34D17A")
+            mainHandler.postDelayed(hideCameraOverlayRunnable, 1100L)
+        } else if (!privacyLocked) {
+            overlay.visibility = View.GONE
+        }
+    }
+
+    private fun playCameraFaceIdDemo() {
+        val overlay = cameraLockOverlay ?: return
+        val icon = cameraLockIcon ?: return
+        mainHandler.removeCallbacks(hideCameraOverlayRunnable)
+        overlay.visibility = View.VISIBLE
+        icon.setState(FaceIdLockIconView.State.LOCKED)
+        mainHandler.postDelayed({
+            icon.setState(FaceIdLockIconView.State.SCANNING)
+        }, 550L)
+        mainHandler.postDelayed({
+            icon.setState(FaceIdLockIconView.State.SUCCESS)
+            triggerCameraRingPulse("#34D17A")
+        }, 1650L)
+        mainHandler.postDelayed({
+            icon.setState(FaceIdLockIconView.State.FAILURE)
+            triggerCameraRingPulse("#FF5A5F")
+        }, 2850L)
+        mainHandler.postDelayed(hideCameraOverlayRunnable, 3900L)
     }
 }
