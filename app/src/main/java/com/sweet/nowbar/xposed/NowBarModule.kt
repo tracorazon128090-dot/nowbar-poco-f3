@@ -526,6 +526,7 @@ class NowBarModule : IXposedHookLoadPackage {
                 if (isFaceScan || isFaceFail) {
                     lastFaceEvent = "ind: ${txt.take(36)}"
                     mainHandler.post {
+                        if (!isKeyguardShowing && !isBiometricDialogVisible) return@post
                         if (isFaceScan) onFaceUnlockScanning() else onFaceUnlockResult(success = false)
                     }
                     if (hideFaceText && isView) {
@@ -689,7 +690,9 @@ class NowBarModule : IXposedHookLoadPackage {
                     }
                     XposedBridge.hookAllMethods(abv, "onHelp", object : XC_MethodHook() {
                         override fun afterHookedMethod(param: MethodHookParam) {
-                            mainHandler.post { onFaceUnlockScanning() }
+                            mainHandler.post {
+                                if (isBiometricDialogVisible) onFaceUnlockScanning()
+                            }
                         }
                     })
                     faceHooksMatched++
@@ -989,6 +992,12 @@ class NowBarModule : IXposedHookLoadPackage {
                         isKeyguardShowing = km?.isKeyguardLocked ?: false
                         if (intent.action == Intent.ACTION_SCREEN_OFF || intent.action == Intent.ACTION_USER_PRESENT || !isKeyguardShowing) {
                             isBouncerShowing = false
+                            if (!isBiometricDialogVisible && !isShowingBiometricResult) {
+                                isBiometricScanning = false
+                                mainHandler.removeCallbacks(faceScanTimeoutRunnable)
+                                setCameraStatusLabel(null)
+                                cameraLockOverlay?.visibility = View.GONE
+                            }
                         }
                         if (intent.action == Intent.ACTION_SCREEN_ON || intent.action == Intent.ACTION_SCREEN_OFF) {
                             isShadeExpanded = false
@@ -1680,6 +1689,8 @@ class NowBarModule : IXposedHookLoadPackage {
         val overlay = cameraLockOverlay ?: return
         val icon = cameraLockIcon ?: return
         if (!moduleEnabled || (lockIconMode != 0 && lockIconMode != 2)) return
+        // Critical fix: NEVER leak "جاري التعرف..." onto the unlocked home screen without an active biometric dialog
+        if (!isKeyguardShowing && !isBiometricDialogVisible) return
         if (isShowingBiometricResult) return
         if (SystemClock.elapsedRealtime() - lastBiometricFailMs < 500L) return
         isBiometricScanning = true
@@ -1690,7 +1701,7 @@ class NowBarModule : IXposedHookLoadPackage {
         overlay.visibility = View.VISIBLE
         icon.setState(FaceIdLockIconView.State.SCANNING)
         setCameraStatusLabel("جاري التعرف...")
-        mainHandler.postDelayed(faceScanTimeoutRunnable, 3500L)
+        mainHandler.postDelayed(faceScanTimeoutRunnable, 2800L)
     }
 
     private fun onFaceUnlockResult(success: Boolean) {
