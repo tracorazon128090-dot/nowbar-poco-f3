@@ -76,36 +76,7 @@ object AxDynamicBarHooks {
         }
     }
 
-    private fun suppressView(v: View?) {
-        if (v == null) return
-        v.alpha = 0f
-        v.visibility = View.GONE
-    }
-
     private fun hookHideNativeLockIcon(classLoader: ClassLoader) {
-        val controllerClasses = listOf(
-            "com.android.keyguard.LockIconViewController",
-            "com.android.systemui.keyguard.ui.binder.DeviceEntryIconViewBinder"
-        )
-        for (clsName in controllerClasses) {
-            val clazz = XposedHelpers.findClassIfExists(clsName, classLoader) ?: continue
-            for (method in listOf("updateVisibility", "updateAlpha", "bind")) {
-                runCatching {
-                    XposedBridge.hookAllMethods(clazz, method, object : XC_MethodHook() {
-                        override fun afterHookedMethod(param: MethodHookParam) {
-                            if (!hideNativeLockIcon) return
-                            val target = runCatching {
-                                (param.thisObject as? View)
-                                    ?: (XposedHelpers.getObjectField(param.thisObject, "mView") as? View)
-                                    ?: param.args.firstOrNull { it is View } as? View
-                            }.getOrNull()
-                            suppressView(target)
-                        }
-                    })
-                }
-            }
-        }
-
         val viewClasses = listOf(
             "com.android.keyguard.LockIconView",
             "com.android.systemui.keyguard.ui.view.LockIconView",

@@ -59,6 +59,8 @@ class NowBarModule : IXposedHookLoadPackage {
     private var isKeyguardOccluded = false
     private var isBouncerShowing = false
     private var isShadeExpanded = false
+    private var isQsExpanded = false
+    private var shadeHooksMatched = 0
     private var temporarilyHidden = false
     private var smartPeekUntilMs = 0L
     private var isCardExpanded = false
@@ -329,13 +331,72 @@ class NowBarModule : IXposedHookLoadPackage {
                                 fraction = runCatching { XposedHelpers.getFloatField(first, "fraction") }.getOrDefault(0f)
                                 expanded = runCatching { XposedHelpers.getBooleanField(first, "expanded") }.getOrDefault(false)
                             }
-                            val shadeOpen = expanded || fraction > 0.05f
+                            val shadeOpen = expanded || fraction > 0.04f
                             if (isShadeExpanded != shadeOpen) {
                                 isShadeExpanded = shadeOpen
                                 mainHandler.post { updateVisibility() }
                             }
                         }
                     })
+                    shadeHooksMatched++
+                }
+            }
+
+            // Extra QS / Shade hooks for Android 15/16 / Infinity X / HyperOS
+            val npvc = XposedHelpers.findClassIfExists(
+                "com.android.systemui.shade.NotificationPanelViewController",
+                classLoader
+            )
+            if (npvc != null) {
+                runCatching {
+                    XposedBridge.hookAllMethods(npvc, "setQsExpansion", object : XC_MethodHook() {
+                        override fun afterHookedMethod(param: MethodHookParam) {
+                            val f = param.args.firstOrNull() as? Float ?: return
+                            val open = f > 0.03f
+                            if (isQsExpanded != open) {
+                                isQsExpanded = open
+                                mainHandler.post { updateVisibility() }
+                            }
+                        }
+                    })
+                    shadeHooksMatched++
+                }
+                for (m in listOf("expandWithQs", "expandWithoutQs", "onPanelExpansionChanged")) {
+                    runCatching {
+                        XposedBridge.hookAllMethods(npvc, m, object : XC_MethodHook() {
+                            override fun afterHookedMethod(param: MethodHookParam) {
+                                val open = when (m) {
+                                    "expandWithQs" -> true
+                                    "expandWithoutQs" -> true
+                                    else -> {
+                                        val first = param.args.firstOrNull()
+                                        if (first is Float) first > 0.04f else isShadeExpanded
+                                    }
+                                }
+                                if (isShadeExpanded != open) {
+                                    isShadeExpanded = open
+                                    mainHandler.post { updateVisibility() }
+                                }
+                            }
+                        })
+                    }
+                }
+            }
+
+            for (qsClsName in listOf("com.android.systemui.qs.QSImpl", "com.android.systemui.qs.QSFragment")) {
+                val qsCls = XposedHelpers.findClassIfExists(qsClsName, classLoader) ?: continue
+                runCatching {
+                    XposedBridge.hookAllMethods(qsCls, "setQsExpansion", object : XC_MethodHook() {
+                        override fun afterHookedMethod(param: MethodHookParam) {
+                            val f = param.args.firstOrNull() as? Float ?: return
+                            val open = f > 0.03f
+                            if (isQsExpanded != open) {
+                                isQsExpanded = open
+                                mainHandler.post { updateVisibility() }
+                            }
+                        }
+                    })
+                    shadeHooksMatched++
                 }
             }
         } catch (t: Throwable) {
@@ -594,6 +655,10 @@ class NowBarModule : IXposedHookLoadPackage {
                         isKeyguardShowing = km?.isKeyguardLocked ?: false
                         if (intent.action == Intent.ACTION_SCREEN_OFF || intent.action == Intent.ACTION_USER_PRESENT || !isKeyguardShowing) {
                             isBouncerShowing = false
+                        }
+                        if (intent.action == Intent.ACTION_SCREEN_ON || intent.action == Intent.ACTION_SCREEN_OFF) {
+                            isShadeExpanded = false
+                            isQsExpanded = false
                         }
                         if (intent.action == Intent.ACTION_SCREEN_ON) {
                             temporarilyHidden = false
@@ -937,6 +1002,7 @@ class NowBarModule : IXposedHookLoadPackage {
                             append("Keyguard: $isKeyguardShowing | Occluded: $isKeyguardOccluded\n")
                             append("Dozing: $isDozing | DozeAmt: $dozeAmount | DispState: $dispState\n")
                             append("ShadeState: $statusBarState | Expanded: $isCardExpanded\n")
+                            append("ShadeOpen: $isShadeExpanded | QsOpen: $isQsExpanded | Hooks: $shadeHooksMatched\n")
                             append("Allowed Apps: ${AxDynamicBarHooks.allowedApps.size}\n")
                             append("Last Error: $lastError")
                         }
@@ -1086,9 +1152,10 @@ class NowBarModule : IXposedHookLoadPackage {
 
         val hiddenForFg = !isKeyguardShowing && isTopAppMatchingCard(ctx, view)
         val hiddenForLockApp = isKeyguardShowing && (view.getTopCardPackage()?.let { hideLockApps.contains(it) } == true)
-        val isRealLockScreen = isKeyguardShowing && !isAodOrOff && !isKeyguardOccluded && !isBouncerShowing && !hiddenForLockApp && statusBarState != 2 && !temporarilyHidden
-        val isUnlockedStatusBar = !isKeyguardShowing && !isAodOrOff && !isShadeExpanded && !hiddenForFg && statusBarPill && view.hasStatusBarOngoingCard() && !temporarilyHidden
-        val isSmartUnlocked = !isKeyguardShowing && !isAodOrOff && !isShadeExpanded && !hiddenForFg && (showOnHome || statusBarPill) && !temporarilyHidden &&
+        val anyShadeOpen = isShadeExpanded || isQsExpanded || statusBarState == 2
+        val isRealLockScreen = isKeyguardShowing && !isAodOrOff && !isKeyguardOccluded && !isBouncerShowing && !hiddenForLockApp && !anyShadeOpen && !temporarilyHidden
+        val isUnlockedStatusBar = !isKeyguardShowing && !isAodOrOff && !anyShadeOpen && !hiddenForFg && statusBarPill && view.hasStatusBarOngoingCard() && !temporarilyHidden
+        val isSmartUnlocked = !isKeyguardShowing && !isAodOrOff && !anyShadeOpen && !hiddenForFg && (showOnHome || statusBarPill) && !temporarilyHidden &&
             (isCardExpanded || SystemClock.elapsedRealtime() < smartPeekUntilMs)
 
         val shouldShow = moduleEnabled && showCustomOverlay && !isLandscape &&

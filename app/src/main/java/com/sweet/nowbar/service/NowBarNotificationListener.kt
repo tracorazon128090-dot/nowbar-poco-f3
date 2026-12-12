@@ -332,6 +332,8 @@ class NowBarNotificationListener : NotificationListenerService() {
         val currentKeys = HashSet<String>()
         for (sbn in list) {
             if (!allowed.contains(sbn.packageName)) continue
+            val pkgLow = sbn.packageName.lowercase()
+            if (pkgLow.contains("lsposed") || pkgLow.contains("xposed") || pkgLow.contains("vector")) continue
             val snoozeUntil = snoozedAppsUntil[sbn.packageName]
             if (snoozeUntil != null) {
                 if (nowMs < snoozeUntil) continue
@@ -341,6 +343,7 @@ class NowBarNotificationListener : NotificationListenerService() {
             if (sbn.notification.category == Notification.CATEGORY_CALL) continue
             val extras = sbn.notification.extras
             val title = extras.getCharSequence(Notification.EXTRA_TITLE)?.toString().orEmpty()
+            if (title.equals("Module updated", ignoreCase = true)) continue
             val text = extras.getCharSequence(Notification.EXTRA_TEXT)?.toString().orEmpty()
             val bigText = extras.getCharSequence(Notification.EXTRA_BIG_TEXT)?.toString().orEmpty()
             val bodyText = extractMultiMessageBody(extras, bigText.ifBlank { text })

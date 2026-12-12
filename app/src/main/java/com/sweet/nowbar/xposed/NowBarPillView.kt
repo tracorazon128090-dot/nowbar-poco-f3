@@ -461,6 +461,7 @@ class NowBarPillView(context: Context) : FrameLayout(context) {
         setOnTouchListener { _, event ->
             if (event.actionMasked == MotionEvent.ACTION_OUTSIDE) {
                 closeReplyBox()
+                collapse()
                 return@setOnTouchListener false
             }
             if (isDraggingPosition) {
@@ -544,7 +545,24 @@ class NowBarPillView(context: Context) : FrameLayout(context) {
     fun setAllowedVisible(allowed: Boolean) {
         if (allowedVisible == allowed) return
         allowedVisible = allowed
-        render()
+        if (!allowed) {
+            animate().cancel()
+            animate()
+                .alpha(0f)
+                .setDuration(130L)
+                .withEndAction {
+                    if (!allowedVisible) {
+                        alpha = 1f
+                        render()
+                    }
+                }
+                .start()
+        } else {
+            animate().cancel()
+            alpha = 0f
+            render()
+            animate().alpha(1f).setDuration(160L).start()
+        }
     }
 
     fun getCardCount(): Int = cards.size
@@ -868,7 +886,7 @@ class NowBarPillView(context: Context) : FrameLayout(context) {
     private fun scheduleAutoCollapseIfExpanded() {
         autoCollapseHandler.removeCallbacks(autoCollapseRunnable)
         if (isExpanded && replyRow.visibility != View.VISIBLE) {
-            autoCollapseHandler.postDelayed(autoCollapseRunnable, 6000L)
+            autoCollapseHandler.postDelayed(autoCollapseRunnable, 4000L)
         }
     }
 
@@ -1247,6 +1265,24 @@ class NowBarPillView(context: Context) : FrameLayout(context) {
                     else -> card.text.ifBlank { card.appName }
                 }
                 expandedInfoText.visibility = View.VISIBLE
+                expandedInfoText.isClickable = true
+                expandedInfoText.setOnClickListener {
+                    performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
+                    it.animate().scaleX(0.97f).scaleY(0.97f).alpha(0.75f).setDuration(80L).withEndAction {
+                        it.animate().scaleX(1f).scaleY(1f).alpha(1f).setDuration(110L).start()
+                    }.start()
+                    closeReplyBox()
+                    val handler = onOpenCardRequested
+                    if (handler != null) {
+                        handler.invoke(card.contentIntent, card.notifKey, card.packageName)
+                    } else {
+                        context.sendBroadcast(Intent(NowBarActions.ACTION_OPEN_LIVE_APP).apply {
+                            putExtra(NowBarActions.EXTRA_NOTIF_KEY, card.notifKey)
+                            putExtra(NowBarActions.EXTRA_PACKAGE, card.packageName)
+                        })
+                    }
+                    collapse()
+                }
 
                 if (!maskBody && card.maxProgress > 0) {
                     mediaProgressBar.isEnabled = false
@@ -1304,19 +1340,6 @@ class NowBarPillView(context: Context) : FrameLayout(context) {
                     }
                     controlsRow.addView(otpBtn)
                 }
-                controlsRow.addView(createTextChip("فتح") {
-                    closeReplyBox()
-                    val handler = onOpenCardRequested
-                    if (handler != null) {
-                        handler.invoke(card.contentIntent, card.notifKey, card.packageName)
-                    } else {
-                        context.sendBroadcast(Intent(NowBarActions.ACTION_OPEN_LIVE_APP).apply {
-                            putExtra(NowBarActions.EXTRA_NOTIF_KEY, card.notifKey)
-                            putExtra(NowBarActions.EXTRA_PACKAGE, card.packageName)
-                        })
-                    }
-                    collapse()
-                })
                 val snoozeChip = createTextChip("كتم 15د") {
                     closeReplyBox()
                     context.sendBroadcast(Intent(NowBarActions.ACTION_SNOOZE_APP).apply {
