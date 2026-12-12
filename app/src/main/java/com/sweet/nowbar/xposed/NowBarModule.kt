@@ -1725,8 +1725,9 @@ class NowBarModule : IXposedHookLoadPackage {
         val overlay = cameraLockOverlay ?: return
         val icon = cameraLockIcon ?: return
         if (!moduleEnabled || (lockIconMode != 0 && lockIconMode != 2)) return
-        // Critical fix: NEVER leak "جاري التعرف..." onto the unlocked home screen without an active biometric dialog
+        // Critical fix: NEVER show "جاري التعرف..." on unlocked home screen OR when typing PIN
         if (!isKeyguardShowing && !isBiometricDialogVisible) return
+        if (isBouncerShowing) return
         if (isShowingBiometricResult) return
         if (SystemClock.elapsedRealtime() - lastBiometricFailMs < 500L) return
         isBiometricScanning = true
@@ -1737,7 +1738,7 @@ class NowBarModule : IXposedHookLoadPackage {
         overlay.visibility = View.VISIBLE
         icon.setState(FaceIdLockIconView.State.SCANNING)
         setCameraStatusLabel("جاري التعرف...")
-        mainHandler.postDelayed(faceScanTimeoutRunnable, 2800L)
+        mainHandler.postDelayed(faceScanTimeoutRunnable, 2000L)
     }
 
     private fun onFaceUnlockResult(success: Boolean) {
@@ -1791,15 +1792,24 @@ class NowBarModule : IXposedHookLoadPackage {
             overlay.visibility = View.GONE
             return
         }
+        // If user switched to PIN bouncer, immediately clear any stuck scanning label
+        if (isBouncerShowing && isBiometricScanning) {
+            isBiometricScanning = false
+            mainHandler.removeCallbacks(faceScanTimeoutRunnable)
+            setCameraStatusLabel(null)
+        }
         // Critical fix: NEVER let polling overwrite an active SCANNING/SUCCESS/FAILURE animation
         if (isBiometricScanning || isShowingBiometricResult) return
 
         mainHandler.removeCallbacks(hideCameraOverlayRunnable)
-        if (privacyLocked && screenAwake && (isKeyguardShowing || isBouncerShowing)) {
+        if (privacyLocked && screenAwake && isKeyguardShowing && !isBouncerShowing) {
             wasPrivacyLockedForCam = true
             setCameraStatusLabel(null)
             overlay.visibility = View.VISIBLE
-            icon.setState(if (isBouncerShowing) FaceIdLockIconView.State.SCANNING else FaceIdLockIconView.State.LOCKED)
+            icon.setState(FaceIdLockIconView.State.LOCKED)
+        } else if (isBouncerShowing) {
+            setCameraStatusLabel(null)
+            overlay.visibility = View.GONE
         } else if (wasPrivacyLockedForCam && !privacyLocked && screenAwake) {
             onFaceUnlockResult(success = true)
         } else if (!privacyLocked) {
