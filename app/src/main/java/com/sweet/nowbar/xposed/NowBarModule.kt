@@ -514,7 +514,7 @@ class NowBarModule : IXposedHookLoadPackage {
                 XposedBridge.log("NowBar: Hooked KeyguardUpdateMonitor face callbacks ($faceHooksMatched)")
             }
 
-            // Extra biometric unlock & prompt dialog hooks (prevents camera dot on InstaPay/bank prompts)
+            // Extra biometric unlock & prompt dialog hooks (works both on lock screen AND inside apps like InstaPay)
             val buc = XposedHelpers.findClassIfExists("com.android.systemui.statusbar.phone.BiometricUnlockController", classLoader)
             if (buc != null) {
                 runCatching {
@@ -526,20 +526,64 @@ class NowBarModule : IXposedHookLoadPackage {
                 }
             }
 
+            if (kum != null) {
+                for (m in listOf("handleBiometricHelp", "onBiometricHelp", "updateFaceListeningState")) {
+                    runCatching {
+                        XposedBridge.hookAllMethods(kum, m, object : XC_MethodHook() {
+                            override fun afterHookedMethod(param: MethodHookParam) {
+                                mainHandler.post {
+                                    if (isKeyguardShowing && !isShowingBiometricResult) {
+                                        onFaceUnlockScanning()
+                                    }
+                                }
+                            }
+                        })
+                        faceHooksMatched++
+                    }
+                }
+            }
+
             val authCtrl = XposedHelpers.findClassIfExists("com.android.systemui.biometrics.AuthController", classLoader)
             if (authCtrl != null) {
                 runCatching {
                     XposedBridge.hookAllMethods(authCtrl, "showAuthenticationDialog", object : XC_MethodHook() {
                         override fun afterHookedMethod(param: MethodHookParam) {
                             isBiometricDialogVisible = true
-                            mainHandler.post { pillView?.removeCard("sys_cam") }
+                            mainHandler.post {
+                                pillView?.removeCard("sys_cam")
+                                onFaceUnlockScanning()
+                            }
                         }
                     })
+                    XposedBridge.hookAllMethods(authCtrl, "onBiometricAuthenticated", object : XC_MethodHook() {
+                        override fun afterHookedMethod(param: MethodHookParam) {
+                            mainHandler.post { onFaceUnlockResult(success = true) }
+                        }
+                    })
+                    for (m in listOf("onBiometricError", "onBiometricHelp")) {
+                        XposedBridge.hookAllMethods(authCtrl, m, object : XC_MethodHook() {
+                            override fun afterHookedMethod(param: MethodHookParam) {
+                                mainHandler.post {
+                                    if (m == "onBiometricError") onFaceUnlockResult(success = false)
+                                    else onFaceUnlockScanning()
+                                }
+                            }
+                        })
+                    }
                     XposedBridge.hookAllMethods(authCtrl, "hideAuthenticationDialog", object : XC_MethodHook() {
                         override fun afterHookedMethod(param: MethodHookParam) {
                             isBiometricDialogVisible = false
+                            mainHandler.post {
+                                if (isBiometricScanning && !isShowingBiometricResult) {
+                                    isBiometricScanning = false
+                                    mainHandler.removeCallbacks(faceScanTimeoutRunnable)
+                                    setCameraStatusLabel(null)
+                                    cameraLockOverlay?.visibility = View.GONE
+                                }
+                            }
                         }
                     })
+                    faceHooksMatched++
                 }
             }
         } catch (t: Throwable) {
