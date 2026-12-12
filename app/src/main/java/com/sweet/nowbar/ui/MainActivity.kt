@@ -453,6 +453,18 @@ class MainActivity : AppCompatActivity() {
             }
         }
 
+        val miniSizeNames = arrayOf("نحيف (144dp)", "متوسط (168dp)", "كامل (216dp)")
+        val miniSizeBtn = MaterialButton(this).apply {
+            val cur = prefs.getInt("mini_size_mode", 1).coerceIn(0, 2)
+            text = "مقاس كبسولة الشاشة الرئيسية: ${miniSizeNames[cur]}"
+            setOnClickListener {
+                val next = (prefs.getInt("mini_size_mode", 1) + 1) % miniSizeNames.size
+                prefs.edit().putInt("mini_size_mode", next).apply()
+                text = "مقاس كبسولة الشاشة الرئيسية: ${miniSizeNames[next]}"
+                pushSettings()
+            }
+        }
+
         val showAsNotchSwitch = makeSwitch("Show as Notch (ملتصق بالحافة العلوية)", "show_as_notch", false)
         val autoColorSwitch = makeSwitch("تلوين تلقائي من أيقونة التطبيق (Auto Color)", "auto_color", true)
         val quickAnimSwitch = makeSwitch("أنيميشن سريع (Quick Animations)", "quick_anim", false)
@@ -479,6 +491,7 @@ class MainActivity : AppCompatActivity() {
 
         tabPosition.addView(makeSection("كبسولة شريط الحالة والأبعاد"))
         tabPosition.addView(statusBarPillSwitch)
+        tabPosition.addView(miniSizeBtn)
         tabPosition.addView(showAsNotchSwitch)
         makeIntSlider(tabPosition, "الموضع الأفقي (X)", "home_offset_x", -60, 60, 0, "dp")
         makeIntSlider(tabPosition, "الموضع الرأسي (Y)", "home_offset_y", -15, 40, 0, "dp")
@@ -613,6 +626,7 @@ class MainActivity : AppCompatActivity() {
             putExtra(NowBarActions.EXTRA_FACEID_SIZE_DP, prefs.getInt("faceid_size_dp", 24))
             putExtra(NowBarActions.EXTRA_FACEID_OFFSET_Y, prefs.getInt("faceid_offset_y", 6))
             putExtra(NowBarActions.EXTRA_FACEID_SHOW_LABEL, prefs.getBoolean("faceid_show_label", true))
+            putExtra(NowBarActions.EXTRA_MINI_SIZE_MODE, prefs.getInt("mini_size_mode", 1))
             val hideLockApps = prefs.getStringSet("hide_lock_apps", emptySet()) ?: emptySet()
             putStringArrayListExtra(NowBarActions.EXTRA_HIDE_LOCK_APPS, ArrayList(hideLockApps))
         })

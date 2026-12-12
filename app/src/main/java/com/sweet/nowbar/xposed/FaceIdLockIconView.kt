@@ -80,9 +80,9 @@ class FaceIdLockIconView(context: Context) : View(context) {
             invalidate()
         }
 
-    var strokeWidthDp: Float = 2.2f
+    var strokeWidthDp: Float = 2.45f
         set(value) {
-            field = value.coerceAtLeast(1.2f)
+            field = value.coerceAtLeast(1.4f)
             invalidate()
         }
 
@@ -211,13 +211,13 @@ class FaceIdLockIconView(context: Context) : View(context) {
     }
 
     override fun onMeasure(widthMeasureSpec: Int, heightMeasureSpec: Int) {
-        val size = dp(iconSizeDp + 8f).toInt()
+        val size = dp(iconSizeDp + 2f).toInt()
         setMeasuredDimension(resolveSize(size, widthMeasureSpec), resolveSize(size, heightMeasureSpec))
     }
 
     override fun onDraw(canvas: Canvas) {
         super.onDraw(canvas)
-        val s = min(width, height).toFloat() * 0.78f
+        val s = min(width, height).toFloat() * 0.88f
         val cx = width / 2f
         val cy = height / 2f
         val color = currentBlendColor()
@@ -247,8 +247,8 @@ class FaceIdLockIconView(context: Context) : View(context) {
         val half = s * 0.48f
         val cornerAlpha = ((1f - morph) * 255f).toInt().coerceIn(0, 255)
         if (showFrameCorners && cornerAlpha > 3) {
-            val arm = s * 0.22f
-            val cr = s * 0.14f
+            val arm = s * 0.24f
+            val cr = s * 0.16f
             strokePaint.alpha = cornerAlpha
             cornerPath.reset()
             // Top-left
@@ -279,9 +279,9 @@ class FaceIdLockIconView(context: Context) : View(context) {
         if (faceAlpha > 3) {
             val gazeX = if (state == State.SCANNING) sin(scanPhase) * (s * 0.045f) else 0f
             val gazeY = if (state == State.SCANNING) sin(scanPhase * 0.5f) * (s * 0.025f) else 0f
-            val eyeY = -s * 0.10f + gazeY
-            val eyeX = s * 0.18f
-            val eyeH = s * 0.085f
+            val eyeY = -s * 0.12f + gazeY
+            val eyeX = s * 0.19f
+            val eyeH = s * 0.105f
 
             strokePaint.alpha = faceAlpha
             // Eyes
@@ -290,13 +290,13 @@ class FaceIdLockIconView(context: Context) : View(context) {
 
             // Nose curve
             nosePath.reset()
-            nosePath.moveTo(gazeX * 0.6f, -s * 0.10f + gazeY)
+            nosePath.moveTo(gazeX * 0.6f, -s * 0.12f + gazeY)
             nosePath.lineTo(gazeX * 0.6f, s * 0.06f + gazeY * 0.7f)
-            nosePath.quadTo(gazeX * 0.6f, s * 0.10f + gazeY * 0.7f, -s * 0.04f + gazeX * 0.6f, s * 0.10f + gazeY * 0.7f)
+            nosePath.quadTo(gazeX * 0.6f, s * 0.11f + gazeY * 0.7f, -s * 0.055f + gazeX * 0.6f, s * 0.11f + gazeY * 0.7f)
             canvas.drawPath(nosePath, strokePaint)
 
             // Smile arc
-            arcRect.set(-s * 0.16f + gazeX * 0.5f, s * 0.08f + gazeY * 0.4f, s * 0.16f + gazeX * 0.5f, s * 0.25f + gazeY * 0.4f)
+            arcRect.set(-s * 0.18f + gazeX * 0.5f, s * 0.09f + gazeY * 0.4f, s * 0.18f + gazeX * 0.5f, s * 0.27f + gazeY * 0.4f)
             smilePath.reset()
             smilePath.addArc(arcRect, 20f, 140f)
             canvas.drawPath(smilePath, strokePaint)

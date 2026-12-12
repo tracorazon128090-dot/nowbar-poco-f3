@@ -76,25 +76,57 @@ object AxDynamicBarHooks {
         }
     }
 
+    private fun suppressView(v: View?) {
+        if (v == null) return
+        v.alpha = 0f
+        v.visibility = View.GONE
+    }
+
     private fun hookHideNativeLockIcon(classLoader: ClassLoader) {
-        val candidates = listOf(
+        val controllerClasses = listOf(
             "com.android.keyguard.LockIconViewController",
-            "com.android.systemui.keyguard.ui.view.LockIconView"
+            "com.android.systemui.keyguard.ui.binder.DeviceEntryIconViewBinder"
         )
-        for (clsName in candidates) {
+        for (clsName in controllerClasses) {
+            val clazz = XposedHelpers.findClassIfExists(clsName, classLoader) ?: continue
+            for (method in listOf("updateVisibility", "updateAlpha", "bind")) {
+                runCatching {
+                    XposedBridge.hookAllMethods(clazz, method, object : XC_MethodHook() {
+                        override fun afterHookedMethod(param: MethodHookParam) {
+                            if (!hideNativeLockIcon) return
+                            val target = runCatching {
+                                (param.thisObject as? View)
+                                    ?: (XposedHelpers.getObjectField(param.thisObject, "mView") as? View)
+                                    ?: param.args.firstOrNull { it is View } as? View
+                            }.getOrNull()
+                            suppressView(target)
+                        }
+                    })
+                }
+            }
+        }
+
+        val viewClasses = listOf(
+            "com.android.keyguard.LockIconView",
+            "com.android.systemui.keyguard.ui.view.LockIconView",
+            "com.android.systemui.keyguard.ui.view.DeviceEntryIconView"
+        )
+        for (clsName in viewClasses) {
             val clazz = XposedHelpers.findClassIfExists(clsName, classLoader) ?: continue
             runCatching {
-                XposedBridge.hookAllMethods(clazz, "updateVisibility", object : XC_MethodHook() {
-                    override fun afterHookedMethod(param: MethodHookParam) {
+                XposedBridge.hookAllMethods(clazz, "setVisibility", object : XC_MethodHook() {
+                    override fun beforeHookedMethod(param: MethodHookParam) {
                         if (!hideNativeLockIcon) return
-                        val v = runCatching {
-                            (param.thisObject as? View)
-                                ?: (XposedHelpers.getObjectField(param.thisObject, "mView") as? View)
-                        }.getOrNull() ?: return
-                        v.visibility = View.GONE
+                        param.args[0] = View.GONE
                     }
                 })
-                XposedBridge.log("NowBar: Hooked $clsName.updateVisibility for optional native lock hide")
+                XposedBridge.hookAllMethods(clazz, "setAlpha", object : XC_MethodHook() {
+                    override fun beforeHookedMethod(param: MethodHookParam) {
+                        if (!hideNativeLockIcon) return
+                        param.args[0] = 0f
+                    }
+                })
+                XposedBridge.log("NowBar: Hooked $clsName setVisibility/setAlpha for native lock hide")
             }
         }
     }

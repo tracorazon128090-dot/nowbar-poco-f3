@@ -61,6 +61,7 @@ class NowBarPillView(context: Context) : FrameLayout(context) {
     private var smartPrivacyApps: Set<String> = emptySet()
     private var activeReplyNotifKey: String = ""
     private var miniMode = false
+    private var miniSizeMode = 1 // 0 = slim (144dp), 1 = medium (168dp), 2 = full (216dp)
     private var isAodMode = false
     private var pillTheme = 0
     private var edgeRoundingPct = 100
@@ -598,6 +599,14 @@ class NowBarPillView(context: Context) : FrameLayout(context) {
         }
     }
 
+    fun setMiniSizeMode(mode: Int) {
+        val clamped = mode.coerceIn(0, 2)
+        if (miniSizeMode != clamped) {
+            miniSizeMode = clamped
+            render()
+        }
+    }
+
     fun setPillTheme(theme: Int) {
         if (pillTheme != theme) {
             pillTheme = theme
@@ -951,11 +960,21 @@ class NowBarPillView(context: Context) : FrameLayout(context) {
 
         val isSlimMini = miniMode && !isExpanded
         val expandedWidthDp = (292 * maxWidthPct / 100f).toInt().coerceIn(210, 320)
-        container.minimumWidth = dp(if (isExpanded) expandedWidthDp else if (isSlimMini) 136 else 232)
+        val miniWidthDp = when (miniSizeMode) {
+            0 -> 144
+            2 -> 216
+            else -> 168
+        }
+        val miniMaxTextDp = when (miniSizeMode) {
+            0 -> 108
+            2 -> 170
+            else -> 132
+        }
+        container.minimumWidth = dp(if (isExpanded) expandedWidthDp else if (isSlimMini) miniWidthDp else 232)
         if (isSlimMini) {
-            container.setPadding(dp(10), dp(4), dp(10), dp(4))
-            compactTitle.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f)
-            compactTitle.maxWidth = dp(105)
+            container.setPadding(dp(12), dp(5), dp(12), dp(5))
+            compactTitle.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12.5f)
+            compactTitle.maxWidth = dp(miniMaxTextDp)
         } else {
             container.setPadding(dp(14), dp(8), dp(14), dp(8))
             compactTitle.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13.5f)
@@ -993,7 +1012,7 @@ class NowBarPillView(context: Context) : FrameLayout(context) {
                     runCatching { BitmapFactory.decodeByteArray(it, 0, it.size) }.getOrNull()
                 }
                 if (bmp != null) {
-                    val iconSize = dp(if (isExpanded) 42 else if (isSlimMini) 20 else 30)
+                    val iconSize = dp(if (isExpanded) 42 else if (isSlimMini) 22 else 30)
                     artView.layoutParams = (artView.layoutParams as LinearLayout.LayoutParams).apply {
                         width = iconSize
                         height = iconSize
@@ -1173,7 +1192,7 @@ class NowBarPillView(context: Context) : FrameLayout(context) {
             is NowBarCard.LiveApp -> {
                 val bmp = decodeCachedBitmap(card.iconBytes)
                 if (bmp != null) {
-                    val iconSize = dp(if (isExpanded) 42 else if (isSlimMini) 20 else 30)
+                    val iconSize = dp(if (isExpanded) 42 else if (isSlimMini) 22 else 30)
                     artView.layoutParams = (artView.layoutParams as LinearLayout.LayoutParams).apply {
                         width = iconSize
                         height = iconSize
@@ -1425,9 +1444,11 @@ class NowBarPillView(context: Context) : FrameLayout(context) {
     }
 
     private fun createPillBackground(expanded: Boolean, color: Int): GradientDrawable {
-        val themedColor = when (pillTheme) {
-            1 -> (color and 0x00FFFFFF) or (0xBF shl 24)
-            2 -> if (color == Color.parseColor("#FF14161D")) Color.parseColor("#FF162136") else color
+        val isMiniNow = miniMode && !expanded
+        val themedColor = when {
+            isMiniNow && color == Color.parseColor("#FF14161D") -> Color.BLACK
+            pillTheme == 1 -> (color and 0x00FFFFFF) or (0xBF shl 24)
+            pillTheme == 2 -> if (color == Color.parseColor("#FF14161D")) Color.parseColor("#FF162136") else color
             else -> color
         }
         val baseRadius = dp(if (expanded) 26 else 32).toFloat() * (edgeRoundingPct / 100f)
@@ -1438,9 +1459,11 @@ class NowBarPillView(context: Context) : FrameLayout(context) {
             } else {
                 cornerRadius = baseRadius
             }
-            val strokeColor = if (glowColor != 0) glowColor else Color.parseColor("#38FFFFFF")
-            val strokeWidth = if (glowColor != 0) dp(2) else dp(1)
-            setStroke(strokeWidth, strokeColor)
+            if (glowColor != 0) {
+                setStroke(dp(2), glowColor)
+            } else if (!isMiniNow) {
+                setStroke(dp(1), Color.parseColor("#38FFFFFF"))
+            }
         }
     }
 

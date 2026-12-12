@@ -49,6 +49,8 @@ class NowBarModule : IXposedHookLoadPackage {
     private var faceIdSizeDp = 24
     private var faceIdOffsetY = 6
     private var faceIdShowLabel = true
+    private var miniSizeMode = 1
+    private var smartPopUntilMs = 0L
     private var smartPrivacyEnabled = false
     private var isKeyguardShowing = false
     private var isDozing = false
@@ -368,6 +370,7 @@ class NowBarModule : IXposedHookLoadPackage {
             faceIdSizeDp = prefs.getInt("faceid_size_dp", 24)
             faceIdOffsetY = prefs.getInt("faceid_offset_y", 6)
             faceIdShowLabel = prefs.getBoolean("faceid_show_label", true)
+            miniSizeMode = prefs.getInt("mini_size_mode", 1)
             hideLockApps = prefs.getStringSet("hide_lock_apps", emptySet())?.toSet() ?: emptySet()
             lockX = prefs.getInt("lock_x", 0)
             lockY = prefs.getInt("lock_y", 180)
@@ -540,6 +543,7 @@ class NowBarModule : IXposedHookLoadPackage {
             windowParams = lp
             pillView = view
             view.setLockIconMode(lockIconMode)
+            view.setMiniSizeMode(miniSizeMode)
             view.setSmartPrivacy(smartPrivacyEnabled, hideLockApps)
             view.setAppearancePrefs(edgeRounding, maxWidthPct, maxTextLines, showAsNotch, quickAnim, autoColor)
             attachCameraLockOverlay(context, wm)
@@ -826,6 +830,11 @@ class NowBarModule : IXposedHookLoadPackage {
                         if (autoExpand && !(isKeyguardShowing && hideLockContent && (ctx.getSystemService(Context.KEYGUARD_SERVICE) as? KeyguardManager)?.isDeviceLocked == true)) {
                             view.expandIfCollapsed()
                         }
+                        if (!isKeyguardShowing) {
+                            smartPopUntilMs = SystemClock.elapsedRealtime() + 2600L
+                            mainHandler.removeCallbacks(smartPeekClearRunnable)
+                            mainHandler.postDelayed(smartPeekClearRunnable, 2700L)
+                        }
                         triggerSmartPeek()
                     }
 
@@ -864,6 +873,7 @@ class NowBarModule : IXposedHookLoadPackage {
                         faceIdSizeDp = intent.getIntExtra(NowBarActions.EXTRA_FACEID_SIZE_DP, faceIdSizeDp).coerceIn(18, 36)
                         faceIdOffsetY = intent.getIntExtra(NowBarActions.EXTRA_FACEID_OFFSET_Y, faceIdOffsetY).coerceIn(0, 32)
                         faceIdShowLabel = intent.getBooleanExtra(NowBarActions.EXTRA_FACEID_SHOW_LABEL, faceIdShowLabel)
+                        miniSizeMode = intent.getIntExtra(NowBarActions.EXTRA_MINI_SIZE_MODE, miniSizeMode).coerceIn(0, 2)
                         applyCameraOverlayAppearance()
                         intent.getStringArrayListExtra(NowBarActions.EXTRA_HIDE_LOCK_APPS)?.let {
                             hideLockApps = it.toSet()
@@ -897,12 +907,14 @@ class NowBarModule : IXposedHookLoadPackage {
                             .putInt("faceid_size_dp", faceIdSizeDp)
                             .putInt("faceid_offset_y", faceIdOffsetY)
                             .putBoolean("faceid_show_label", faceIdShowLabel)
+                            .putInt("mini_size_mode", miniSizeMode)
                             .apply()
                         val scale = intent.getFloatExtra(NowBarActions.EXTRA_PILL_SCALE, 1.0f)
                         view.setPillScale(scale)
                         val theme = intent.getIntExtra(NowBarActions.EXTRA_PILL_THEME, 0)
                         view.setPillTheme(theme)
                         view.setLockIconMode(lockIconMode)
+                        view.setMiniSizeMode(miniSizeMode)
                         view.setSmartPrivacy(smartPrivacyEnabled, hideLockApps)
                         view.setAppearancePrefs(edgeRounding, maxWidthPct, maxTextLines, showAsNotch, quickAnim, autoColor)
                         applyWindowPosition()
@@ -1082,8 +1094,9 @@ class NowBarModule : IXposedHookLoadPackage {
         val shouldShow = moduleEnabled && showCustomOverlay && !isLandscape &&
             (isRealLockScreen || allowAodPeek || isUnlockedStatusBar || isSmartUnlocked)
         lastShouldShow = shouldShow
+        val isSmartPop = !isKeyguardShowing && SystemClock.elapsedRealtime() < smartPopUntilMs
         view.setAodMode(allowAodPeek && !isRealLockScreen)
-        view.setMiniMode(!isKeyguardShowing && isUnlockedStatusBar && !isCardExpanded)
+        view.setMiniMode(!isKeyguardShowing && isUnlockedStatusBar && !isCardExpanded && !isSmartPop)
 
         val privacyLocked = isKeyguardShowing && hideLockContent && (km?.isDeviceLocked ?: false)
         view.setPrivacyLocked(privacyLocked)
@@ -1104,45 +1117,48 @@ class NowBarModule : IXposedHookLoadPackage {
     private fun attachCameraLockOverlay(context: Context, wm: WindowManager) {
         if (cameraLockOverlay != null) return
         val density = context.resources.displayMetrics.density
-        val sizePx = ((faceIdSizeDp + 24) * density).toInt()
+        val ringSizePx = ((faceIdSizeDp + 22) * density).toInt()
         val ringView = View(context).apply {
             background = android.graphics.drawable.GradientDrawable().apply {
                 shape = android.graphics.drawable.GradientDrawable.OVAL
                 setColor(android.graphics.Color.TRANSPARENT)
-                setStroke((3 * density).toInt().coerceAtLeast(2), android.graphics.Color.parseColor("#34D17A"))
+                setStroke((2.8f * density).toInt().coerceAtLeast(2), android.graphics.Color.parseColor("#34D17A"))
             }
             alpha = 0f
         }
         val iconView = FaceIdLockIconView(context).apply {
             iconSizeDp = faceIdSizeDp.toFloat()
-            strokeWidthDp = 2.1f
+            strokeWidthDp = 2.45f
             showFrameCorners = true
             setState(FaceIdLockIconView.State.LOCKED)
         }
         val statusLabel = android.widget.TextView(context).apply {
             setTextColor(android.graphics.Color.WHITE)
-            textSize = 12f
+            textSize = 11.5f
             typeface = android.graphics.Typeface.create("sans-serif-medium", android.graphics.Typeface.NORMAL)
             setPadding((6 * density).toInt(), 0, (4 * density).toInt(), 0)
             visibility = View.GONE
         }
-        val row = android.widget.LinearLayout(context).apply {
+        // Pure-black Dynamic Island pill with NO white border and NO bloated invisible ring inside
+        val blackPill = android.widget.LinearLayout(context).apply {
             orientation = android.widget.LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
+            background = android.graphics.drawable.GradientDrawable().apply {
+                setColor(android.graphics.Color.BLACK)
+                cornerRadius = 999f
+            }
+            val padH = (9 * density).toInt()
+            val padV = (4 * density).toInt()
+            setPadding(padH, padV, padH, padV)
             addView(iconView)
             addView(statusLabel)
         }
-        val pill = android.widget.FrameLayout(context).apply {
-            background = android.graphics.drawable.GradientDrawable().apply {
-                setColor(android.graphics.Color.parseColor("#F20C0E14"))
-                cornerRadius = 28 * density
-                setStroke((1 * density).toInt().coerceAtLeast(1), android.graphics.Color.parseColor("#38FFFFFF"))
-            }
-            val padH = (12 * density).toInt()
-            val padV = (5 * density).toInt()
-            setPadding(padH, padV, padH, padV)
-            addView(ringView, android.widget.FrameLayout.LayoutParams(sizePx, sizePx, Gravity.CENTER))
-            addView(row, android.widget.FrameLayout.LayoutParams(
+        // Transparent outer wrapper holds the pulse ring OUTSIDE the black pill
+        val root = android.widget.FrameLayout(context).apply {
+            clipChildren = false
+            clipToPadding = false
+            addView(ringView, android.widget.FrameLayout.LayoutParams(ringSizePx, ringSizePx, Gravity.CENTER))
+            addView(blackPill, android.widget.FrameLayout.LayoutParams(
                 android.view.ViewGroup.LayoutParams.WRAP_CONTENT,
                 android.view.ViewGroup.LayoutParams.WRAP_CONTENT,
                 Gravity.CENTER
@@ -1165,8 +1181,8 @@ class NowBarModule : IXposedHookLoadPackage {
             layoutInDisplayCutoutMode = WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_ALWAYS
         }
         runCatching {
-            wm.addView(pill, lp)
-            cameraLockOverlay = pill
+            wm.addView(root, lp)
+            cameraLockOverlay = root
             cameraLockIcon = iconView
             cameraStatusLabel = statusLabel
             cameraRingView = ringView
