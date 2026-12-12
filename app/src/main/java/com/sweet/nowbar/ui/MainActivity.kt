@@ -425,11 +425,31 @@ class MainActivity : AppCompatActivity() {
                 pushSettings()
             }
         }
+        val hideNativeLockSwitch = makeSwitch("إخفاء أيقونة قفل النظام الأصلية على شاشة القفل", "hide_native_lock", false)
+        val faceIdShowLabelSwitch = makeSwitch("إظهار نص (تم الفتح / فشل التعرف) جنب أيقونة Face ID", "faceid_show_label", true)
         val testFaceIdBtn = MaterialButton(this).apply {
-            text = "🔐 تجربة أيقونة القفل حول الكاميرا"
+            text = "🔐 تجربة الدورة الكاملة حول الكاميرا"
             setOnClickListener {
-                sendBroadcast(Intent(NowBarActions.ACTION_TEST_FACE_ID))
+                sendBroadcast(Intent(NowBarActions.ACTION_TEST_FACE_ID).putExtra(NowBarActions.EXTRA_CMD, "demo"))
                 Toast.makeText(this@MainActivity, "بص فوق عند الكاميرا: مقفول ← مسح ← نجاح ← فشل", Toast.LENGTH_SHORT).show()
+            }
+        }
+        val testScanBtn = MaterialButton(this).apply {
+            text = "🔍 Scan"
+            setOnClickListener {
+                sendBroadcast(Intent(NowBarActions.ACTION_TEST_FACE_ID).putExtra(NowBarActions.EXTRA_CMD, "scan"))
+            }
+        }
+        val testOkBtn = MaterialButton(this).apply {
+            text = "✅ Success"
+            setOnClickListener {
+                sendBroadcast(Intent(NowBarActions.ACTION_TEST_FACE_ID).putExtra(NowBarActions.EXTRA_CMD, "success"))
+            }
+        }
+        val testFailBtn = MaterialButton(this).apply {
+            text = "❌ Failure"
+            setOnClickListener {
+                sendBroadcast(Intent(NowBarActions.ACTION_TEST_FACE_ID).putExtra(NowBarActions.EXTRA_CMD, "failure"))
             }
         }
 
@@ -450,6 +470,8 @@ class MainActivity : AppCompatActivity() {
         tabGeneral.addView(smartPrivacySwitch)
         tabGeneral.addView(autoDismissReplySwitch)
         tabGeneral.addView(lockIconModeBtn)
+        tabGeneral.addView(hideNativeLockSwitch)
+        tabGeneral.addView(faceIdShowLabelSwitch)
         tabGeneral.addView(aodPeekSwitch)
         tabGeneral.addView(notifStatusView)
         tabGeneral.addView(makeRow(grantNotifBtn, appPickerBtn))
@@ -464,6 +486,9 @@ class MainActivity : AppCompatActivity() {
         makeIntSlider(tabPosition, "عرض الكارت الموسّع", "max_width_pct", 70, 100, 100, "%")
         tabPosition.addView(scaleLabel)
         tabPosition.addView(scaleBar)
+        tabPosition.addView(makeSection("كبسولة Face ID حول الكاميرا"))
+        makeIntSlider(tabPosition, "حجم أيقونة Face ID", "faceid_size_dp", 18, 36, 24, "dp")
+        makeIntSlider(tabPosition, "إزاحة رأسية لـ Face ID", "faceid_offset_y", 0, 32, 6, "dp")
 
         tabAppearance.addView(makeSection("المظهر والأنيميشن"))
         tabAppearance.addView(themeBtn)
@@ -480,6 +505,14 @@ class MainActivity : AppCompatActivity() {
         tabDiag.addView(makeSection("التشخيص والتحكم بالنظام"))
         tabDiag.addView(makeRow(diagBtn, copyDiagBtn))
         tabDiag.addView(testFaceIdBtn)
+        val faceIdTestRow = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            setPadding(0, dp(2), 0, dp(4))
+            addView(testScanBtn, LinearLayout.LayoutParams(0, android.view.ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply { marginEnd = dp(3) })
+            addView(testOkBtn, LinearLayout.LayoutParams(0, android.view.ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply { marginStart = dp(2); marginEnd = dp(2) })
+            addView(testFailBtn, LinearLayout.LayoutParams(0, android.view.ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply { marginStart = dp(3) })
+        }
+        tabDiag.addView(faceIdTestRow)
         tabDiag.addView(makeRow(exportBtn, importBtn))
         tabDiag.addView(makeRow(restartSysUiBtn, resetBtn))
         tabDiag.addView(diagStatusView)
@@ -576,6 +609,10 @@ class MainActivity : AppCompatActivity() {
             putExtra(NowBarActions.EXTRA_LOCK_ICON_MODE, prefs.getInt("lock_icon_mode", 0))
             putExtra(NowBarActions.EXTRA_AUTO_DISMISS_REPLY, prefs.getBoolean("auto_dismiss_reply", true))
             putExtra(NowBarActions.EXTRA_SMART_PRIVACY, prefs.getBoolean("smart_privacy", false))
+            putExtra(NowBarActions.EXTRA_HIDE_NATIVE_LOCK, prefs.getBoolean("hide_native_lock", false))
+            putExtra(NowBarActions.EXTRA_FACEID_SIZE_DP, prefs.getInt("faceid_size_dp", 24))
+            putExtra(NowBarActions.EXTRA_FACEID_OFFSET_Y, prefs.getInt("faceid_offset_y", 6))
+            putExtra(NowBarActions.EXTRA_FACEID_SHOW_LABEL, prefs.getBoolean("faceid_show_label", true))
             val hideLockApps = prefs.getStringSet("hide_lock_apps", emptySet()) ?: emptySet()
             putStringArrayListExtra(NowBarActions.EXTRA_HIDE_LOCK_APPS, ArrayList(hideLockApps))
         })

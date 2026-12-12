@@ -372,8 +372,12 @@ class NowBarPillView(context: Context) : FrameLayout(context) {
                 animateSlideDismiss(dx > 0)
                 return true
             }
-            val vertical = abs(dy) > abs(dx) && abs(dy) > dp(22) && abs(velocityY) > 100
+            val vertical = abs(dy) > abs(dx) && abs(dy) > dp(24) && abs(velocityY) > 110
             if (vertical && cards.size > 1) {
+                // Smart gesture guard: avoid interfering with lock-screen bottom unlock swipe
+                if (e1.rawY > resources.displayMetrics.heightPixels - dp(42) && dy < 0) {
+                    return false
+                }
                 onUserInteraction?.invoke()
                 val forward = dy < 0
                 currentIndex = if (forward) {
@@ -1196,7 +1200,7 @@ class NowBarPillView(context: Context) : FrameLayout(context) {
                 quickPlayBtn.visibility = View.GONE
                 val hideForSmartPrivacy = smartPrivacyEnabled && smartPrivacyApps.contains(card.packageName)
                 val maskBody = isPrivacyLocked || hideForSmartPrivacy
-                val showLockInCard = (lockIconMode == 1 || lockIconMode == 2) && (isPrivacyLocked || unlockAnimActive) && !isSlimMini
+                val showLockInCard = lockIconMode == 1 && (isPrivacyLocked || unlockAnimActive) && !isSlimMini
                 privacyLockIcon.visibility = if (showLockInCard) View.VISIBLE else View.GONE
                 if (showLockInCard && isPrivacyLocked && !unlockAnimActive) {
                     privacyLockIcon.setState(FaceIdLockIconView.State.LOCKED)

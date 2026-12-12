@@ -145,4 +145,8 @@ object NowBarActions {
     const val EXTRA_LOCK_ICON_MODE = "lock_icon_mode"
     const val EXTRA_AUTO_DISMISS_REPLY = "auto_dismiss_reply"
     const val EXTRA_SMART_PRIVACY = "smart_privacy"
+    const val EXTRA_HIDE_NATIVE_LOCK = "hide_native_lock"
+    const val EXTRA_FACEID_SIZE_DP = "faceid_size_dp"
+    const val EXTRA_FACEID_OFFSET_Y = "faceid_offset_y"
+    const val EXTRA_FACEID_SHOW_LABEL = "faceid_show_label"
 }

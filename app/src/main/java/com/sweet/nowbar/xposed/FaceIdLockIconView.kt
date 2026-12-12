@@ -6,6 +6,7 @@ import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.Paint
 import android.graphics.Path
+import android.graphics.PathMeasure
 import android.graphics.RectF
 import android.os.Handler
 import android.os.Looper
@@ -17,14 +18,19 @@ import kotlin.math.min
 import kotlin.math.sin
 
 /**
- * Standalone, SystemUI-safe original animated biometric lock icon built with Canvas/Path.
+ * Standalone, SystemUI-safe original biometric Face-ID-style scanner icon built with Canvas/Path.
  * Zero external libraries (no Lottie, no Compose), zero app resources, zero theme reliance.
  *
+ * States:
+ * - LOCKED:   Rounded scanner corner brackets + minimal face glyph (eyes, nose, gentle smile).
+ * - SCANNING: Subtle breathing pulse + smooth face gaze sweep + soft scan sheen.
+ * - SUCCESS:  Brackets morph into a green circle while a crisp checkmark draws itself.
+ * - FAILURE:  Red tint + damped horizontal shake, then settles back to LOCKED.
+ *
  * Springs (mass = 1f, dampingRatio = c / (2 * sqrt(k * m))):
- * - Shackle Lift:   k = 320f, c = 20f -> dampingRatio ≈ 0.559
- * - Shackle Open:   k = 260f, c = 16f -> dampingRatio ≈ 0.496
- * - Color Blend:    k = 220f, c = 28f -> dampingRatio ≈ 0.944
- * - Failure Shake:  damped sine oscillation over 420ms, then settles back to LOCKED.
+ * - Circle Morph:   k = 280f, c = 24f -> dampingRatio ≈ 0.717
+ * - Check Draw:     k = 180f, c = 20f -> dampingRatio ≈ 0.745
+ * - Color Blend:    k = 240f, c = 28f -> dampingRatio ≈ 0.904
  */
 class FaceIdLockIconView(context: Context) : View(context) {
 
@@ -43,7 +49,6 @@ class FaceIdLockIconView(context: Context) : View(context) {
         fun isSettled(): Boolean = abs(x - t) < 0.002f && abs(v) < 0.002f
     }
 
-    // Configurable appearance (defaults match NowBar dark card palette)
     var idleColor: Int = Color.WHITE
         set(value) {
             field = value
@@ -68,14 +73,14 @@ class FaceIdLockIconView(context: Context) : View(context) {
             invalidate()
         }
 
-    var iconSizeDp: Float = 44f
+    var iconSizeDp: Float = 32f
         set(value) {
             field = value.coerceAtLeast(18f)
             requestLayout()
             invalidate()
         }
 
-    var strokeWidthDp: Float = 2.4f
+    var strokeWidthDp: Float = 2.2f
         set(value) {
             field = value.coerceAtLeast(1.2f)
             invalidate()
@@ -93,10 +98,10 @@ class FaceIdLockIconView(context: Context) : View(context) {
     private var lastFrameNanos: Long = 0L
     private var frameLoopRunning = false
 
-    private val shackleLiftSpring = Spring(0f, 320f, 20f)
-    private val shackleOpenSpring = Spring(0f, 260f, 16f)
-    private val colorSpring = Spring(0f, 220f, 28f)
-    private val allSprings = listOf(shackleLiftSpring, shackleOpenSpring, colorSpring)
+    private val morphSpring = Spring(0f, 280f, 24f)
+    private val checkSpring = Spring(0f, 180f, 20f)
+    private val colorSpring = Spring(0f, 240f, 28f)
+    private val allSprings = listOf(morphSpring, checkSpring, colorSpring)
 
     private var fromColor: Int = idleColor
     private var targetColor: Int = idleColor
@@ -111,9 +116,14 @@ class FaceIdLockIconView(context: Context) : View(context) {
         strokeJoin = Paint.Join.ROUND
     }
     private val fillPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.FILL }
-    private val bodyRect = RectF()
-    private val shacklePath = Path()
+
+    private val arcRect = RectF()
     private val cornerPath = Path()
+    private val nosePath = Path()
+    private val smilePath = Path()
+    private val checkPath = Path()
+    private val checkSegmentPath = Path()
+    private val checkMeasure = PathMeasure()
 
     private val frameCallback = object : Choreographer.FrameCallback {
         override fun doFrame(frameTimeNanos: Long) {
@@ -128,7 +138,7 @@ class FaceIdLockIconView(context: Context) : View(context) {
             }
 
             if (state == State.SCANNING) {
-                scanPhase = (scanPhase + dt * 2.4f) % (2f * PI.toFloat())
+                scanPhase = (scanPhase + dt * 3.1f) % (2f * PI.toFloat())
             }
 
             if (shakeElapsed >= 0f) {
@@ -168,28 +178,28 @@ class FaceIdLockIconView(context: Context) : View(context) {
         when (newState) {
             State.LOCKED -> {
                 targetColor = idleColor
-                shackleLiftSpring.t = 0f
-                shackleOpenSpring.t = 0f
+                morphSpring.t = 0f
+                checkSpring.t = 0f
                 shakeElapsed = -1f
             }
             State.SCANNING -> {
                 targetColor = scanningColor
-                shackleLiftSpring.t = 0f
-                shackleOpenSpring.t = 0f
+                morphSpring.t = 0f
+                checkSpring.t = 0f
                 shakeElapsed = -1f
             }
             State.SUCCESS -> {
                 targetColor = successColor
-                shackleLiftSpring.t = 1f
-                shackleOpenSpring.t = 1f
+                morphSpring.t = 1f
+                checkSpring.t = 1f
                 shakeElapsed = -1f
             }
             State.FAILURE -> {
                 targetColor = failureColor
-                shackleLiftSpring.t = 0f
-                shackleOpenSpring.t = 0f
+                morphSpring.t = 0f
+                checkSpring.t = 0f
                 shakeElapsed = 0f
-                handler.postDelayed(resetFromFailureRunnable, 680L)
+                handler.postDelayed(resetFromFailureRunnable, 720L)
             }
         }
         ensureFrameLoop()
@@ -201,26 +211,29 @@ class FaceIdLockIconView(context: Context) : View(context) {
     }
 
     override fun onMeasure(widthMeasureSpec: Int, heightMeasureSpec: Int) {
-        val size = dp(iconSizeDp + 10f).toInt()
+        val size = dp(iconSizeDp + 8f).toInt()
         setMeasuredDimension(resolveSize(size, widthMeasureSpec), resolveSize(size, heightMeasureSpec))
     }
 
     override fun onDraw(canvas: Canvas) {
         super.onDraw(canvas)
-        val s = min(width, height).toFloat() * 0.80f
+        val s = min(width, height).toFloat() * 0.78f
         val cx = width / 2f
         val cy = height / 2f
         val color = currentBlendColor()
         val sw = dp(strokeWidthDp)
+        val morph = morphSpring.x.coerceIn(0f, 1f)
 
         val shakeX = if (shakeElapsed >= 0f) {
             val p = (shakeElapsed / 0.42f).coerceIn(0f, 1f)
-            sin(p * PI.toFloat() * 6f) * (1f - p) * dp(6f)
+            sin(p * PI.toFloat() * 6f) * (1f - p) * dp(5.5f)
         } else 0f
 
-        val pulseScale = if (state == State.SCANNING) {
-            1f + 0.04f * sin(scanPhase)
-        } else 1f
+        val pulseScale = when (state) {
+            State.SCANNING -> 1f + 0.045f * sin(scanPhase)
+            State.SUCCESS -> 1f + 0.05f * sin(morph * PI.toFloat())
+            else -> 1f
+        }
 
         canvas.save()
         canvas.translate(cx + shakeX, cy)
@@ -230,12 +243,13 @@ class FaceIdLockIconView(context: Context) : View(context) {
         strokePaint.strokeWidth = sw
         fillPaint.color = color
 
-        // 1. Original rounded scanner corner brackets (subtle frame)
-        if (showFrameCorners) {
-            val half = s * 0.50f
-            val arm = s * 0.20f
-            val cr = s * 0.12f
-            strokePaint.alpha = if (state == State.SCANNING) 245 else 115
+        // 1. Scanner corner brackets (fade out as circle morphs in)
+        val half = s * 0.48f
+        val cornerAlpha = ((1f - morph) * 255f).toInt().coerceIn(0, 255)
+        if (showFrameCorners && cornerAlpha > 3) {
+            val arm = s * 0.22f
+            val cr = s * 0.14f
+            strokePaint.alpha = cornerAlpha
             cornerPath.reset()
             // Top-left
             cornerPath.moveTo(-half, -half + arm)
@@ -260,50 +274,63 @@ class FaceIdLockIconView(context: Context) : View(context) {
             canvas.drawPath(cornerPath, strokePaint)
         }
 
-        // Subtle sweeping scan line when SCANNING
-        if (state == State.SCANNING) {
-            val scanY = sin(scanPhase) * (s * 0.26f)
-            strokePaint.alpha = 130
-            strokePaint.strokeWidth = sw * 0.7f
-            canvas.drawLine(-s * 0.30f, scanY, s * 0.30f, scanY, strokePaint)
-            strokePaint.strokeWidth = sw
+        // 2. Minimal Face glyph (eyes + nose + smile), fades smoothly during SUCCESS morph
+        val faceAlpha = ((1f - morph * 1.45f).coerceIn(0f, 1f) * 255f).toInt()
+        if (faceAlpha > 3) {
+            val gazeX = if (state == State.SCANNING) sin(scanPhase) * (s * 0.045f) else 0f
+            val gazeY = if (state == State.SCANNING) sin(scanPhase * 0.5f) * (s * 0.025f) else 0f
+            val eyeY = -s * 0.10f + gazeY
+            val eyeX = s * 0.18f
+            val eyeH = s * 0.085f
+
+            strokePaint.alpha = faceAlpha
+            // Eyes
+            canvas.drawLine(-eyeX + gazeX, eyeY - eyeH * 0.4f, -eyeX + gazeX, eyeY + eyeH * 0.6f, strokePaint)
+            canvas.drawLine(eyeX + gazeX, eyeY - eyeH * 0.4f, eyeX + gazeX, eyeY + eyeH * 0.6f, strokePaint)
+
+            // Nose curve
+            nosePath.reset()
+            nosePath.moveTo(gazeX * 0.6f, -s * 0.10f + gazeY)
+            nosePath.lineTo(gazeX * 0.6f, s * 0.06f + gazeY * 0.7f)
+            nosePath.quadTo(gazeX * 0.6f, s * 0.10f + gazeY * 0.7f, -s * 0.04f + gazeX * 0.6f, s * 0.10f + gazeY * 0.7f)
+            canvas.drawPath(nosePath, strokePaint)
+
+            // Smile arc
+            arcRect.set(-s * 0.16f + gazeX * 0.5f, s * 0.08f + gazeY * 0.4f, s * 0.16f + gazeX * 0.5f, s * 0.25f + gazeY * 0.4f)
+            smilePath.reset()
+            smilePath.addArc(arcRect, 20f, 140f)
+            canvas.drawPath(smilePath, strokePaint)
+
+            // Subtle sweeping scan line while SCANNING
+            if (state == State.SCANNING) {
+                val scanY = sin(scanPhase) * (s * 0.30f)
+                strokePaint.alpha = 110
+                strokePaint.strokeWidth = sw * 0.6f
+                canvas.drawLine(-s * 0.36f, scanY, s * 0.36f, scanY, strokePaint)
+                strokePaint.strokeWidth = sw
+            }
         }
 
-        strokePaint.alpha = 255
+        // 3. SUCCESS state: circle ring + self-drawing checkmark
+        if (morph > 0.01f) {
+            strokePaint.alpha = (morph * 255f).toInt().coerceIn(0, 255)
+            val circleR = s * (0.44f + 0.04f * morph)
+            canvas.drawCircle(0f, 0f, circleR, strokePaint)
 
-        // 2. Padlock body
-        val bw = s * 0.44f
-        val bh = s * 0.32f
-        val bodyTop = s * 0.02f
-        bodyRect.set(-bw / 2f, bodyTop, bw / 2f, bodyTop + bh)
-        canvas.drawRoundRect(bodyRect, s * 0.08f, s * 0.08f, strokePaint)
-
-        // Minimal keyhole dot + stem
-        val khY = bodyTop + bh * 0.44f
-        canvas.drawCircle(0f, khY, s * 0.04f, fillPaint)
-        canvas.drawLine(0f, khY, 0f, khY + s * 0.085f, strokePaint)
-
-        // 3. Shackle (lifts and pivots open on SUCCESS with spring settle)
-        val liftY = -shackleLiftSpring.x * (s * 0.09f)
-        val openDeg = shackleOpenSpring.x * 34f
-        val shackleHalfW = bw * 0.30f
-        val shackleTopY = bodyTop - s * 0.21f
-        val pivotX = shackleHalfW
-        val pivotY = bodyTop
-
-        canvas.save()
-        canvas.translate(0f, liftY)
-        canvas.rotate(openDeg, pivotX, pivotY)
-        shacklePath.reset()
-        shacklePath.moveTo(-shackleHalfW, bodyTop)
-        shacklePath.lineTo(-shackleHalfW, shackleTopY + shackleHalfW)
-        shacklePath.arcTo(
-            RectF(-shackleHalfW, shackleTopY, shackleHalfW, shackleTopY + shackleHalfW * 2f),
-            180f, 180f, false
-        )
-        shacklePath.lineTo(shackleHalfW, bodyTop)
-        canvas.drawPath(shacklePath, strokePaint)
-        canvas.restore()
+            val drawFrac = checkSpring.x.coerceIn(0f, 1f)
+            if (drawFrac > 0.01f) {
+                checkPath.reset()
+                checkPath.moveTo(-s * 0.20f, s * 0.02f)
+                checkPath.lineTo(-s * 0.04f, s * 0.17f)
+                checkPath.lineTo(s * 0.22f, -s * 0.14f)
+                checkMeasure.setPath(checkPath, false)
+                checkSegmentPath.reset()
+                checkMeasure.getSegment(0f, checkMeasure.length * drawFrac, checkSegmentPath, true)
+                strokePaint.strokeWidth = sw * 1.12f
+                canvas.drawPath(checkSegmentPath, strokePaint)
+                strokePaint.strokeWidth = sw
+            }
+        }
 
         canvas.restore()
     }

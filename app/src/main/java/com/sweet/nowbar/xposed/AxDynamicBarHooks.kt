@@ -2,6 +2,7 @@ package com.sweet.nowbar.xposed
 
 import android.content.Context
 import android.service.notification.StatusBarNotification
+import android.view.View
 import de.robv.android.xposed.XC_MethodHook
 import de.robv.android.xposed.XposedBridge
 import de.robv.android.xposed.XposedHelpers
@@ -11,6 +12,9 @@ import de.robv.android.xposed.XposedHelpers
  * so they appear in NowBar without duplicate copies — while keeping the
  * phone's original notifications fully visible when the shade is expanded
  * or the device is unlocked.
+ *
+ * Also supports optionally hiding SystemUI's native lock icon above the camera
+ * button so the camera punch-hole Face ID capsule is the single clean lock indicator.
  */
 object AxDynamicBarHooks {
 
@@ -19,6 +23,9 @@ object AxDynamicBarHooks {
 
     @Volatile
     var hideLockDuplicates: Boolean = true
+
+    @Volatile
+    var hideNativeLockIcon: Boolean = false
 
     @Volatile
     private var shouldHideOnClosedLockScreen: () -> Boolean = { false }
@@ -30,6 +37,7 @@ object AxDynamicBarHooks {
     ) {
         shouldHideOnClosedLockScreen = isClosedLockScreen
         hookHideLockDuplicates(classLoader)
+        hookHideNativeLockIcon(classLoader)
     }
 
     private fun hookHideLockDuplicates(classLoader: ClassLoader) {
@@ -65,6 +73,29 @@ object AxDynamicBarHooks {
             XposedBridge.log("NowBar: Hooked KeyguardNotificationVisibilityProviderImpl.shouldHideNotification (lock-only)")
         }.onFailure {
             XposedBridge.log("NowBar: hideLockDuplicates hook skipped: ${it.message}")
+        }
+    }
+
+    private fun hookHideNativeLockIcon(classLoader: ClassLoader) {
+        val candidates = listOf(
+            "com.android.keyguard.LockIconViewController",
+            "com.android.systemui.keyguard.ui.view.LockIconView"
+        )
+        for (clsName in candidates) {
+            val clazz = XposedHelpers.findClassIfExists(clsName, classLoader) ?: continue
+            runCatching {
+                XposedBridge.hookAllMethods(clazz, "updateVisibility", object : XC_MethodHook() {
+                    override fun afterHookedMethod(param: MethodHookParam) {
+                        if (!hideNativeLockIcon) return
+                        val v = runCatching {
+                            (param.thisObject as? View)
+                                ?: (XposedHelpers.getObjectField(param.thisObject, "mView") as? View)
+                        }.getOrNull() ?: return
+                        v.visibility = View.GONE
+                    }
+                })
+                XposedBridge.log("NowBar: Hooked $clsName.updateVisibility for optional native lock hide")
+            }
         }
     }
 }
