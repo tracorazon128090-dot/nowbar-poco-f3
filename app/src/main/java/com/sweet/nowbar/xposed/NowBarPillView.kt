@@ -122,7 +122,15 @@ class NowBarPillView(context: Context) : FrameLayout(context) {
         return col
     }
 
-    // Subtle stacked card peek underneath when multiple cards are active
+    // Subtle 2-layer stacked card peek underneath when multiple cards are active (One UI 7 Now Bar depth)
+    private val stackPeek2 = View(context).apply {
+        background = GradientDrawable().apply {
+            setColor(Color.parseColor("#3D1C1E26"))
+            cornerRadius = dp(26).toFloat()
+            setStroke(dp(1), Color.parseColor("#18FFFFFF"))
+        }
+        visibility = View.GONE
+    }
     private val stackPeek = View(context).apply {
         background = GradientDrawable().apply {
             setColor(Color.parseColor("#661C1E26"))
@@ -224,6 +232,24 @@ class NowBarPillView(context: Context) : FrameLayout(context) {
         setTextColor(Color.parseColor("#99FFFFFF"))
         setTextSize(TypedValue.COMPLEX_UNIT_SP, 10.5f)
         setPadding(dp(8), 0, dp(2), 0)
+        visibility = View.GONE
+    }
+
+    // One UI 7 vertical capsule dots indicator (active dot stretches vertically)
+    private val verticalDots = LinearLayout(context).apply {
+        orientation = LinearLayout.VERTICAL
+        gravity = Gravity.CENTER
+        setPadding(dp(8), 0, dp(2), 0)
+        visibility = View.GONE
+    }
+
+    // Slim 2.5dp bottom progress bar for collapsed Media / Charging cards
+    private val miniProgressBar = ProgressBar(context, null, android.R.attr.progressBarStyleHorizontal).apply {
+        max = 100
+        progress = 0
+        progressTintList = android.content.res.ColorStateList.valueOf(Color.parseColor("#34D17A"))
+        progressBackgroundTintList = android.content.res.ColorStateList.valueOf(Color.parseColor("#28FFFFFF"))
+        visibility = View.GONE
     }
 
     private val expandedSection = LinearLayout(context).apply {
@@ -385,6 +411,7 @@ class NowBarPillView(context: Context) : FrameLayout(context) {
                     return false
                 }
                 onUserInteraction?.invoke()
+                performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
                 val forward = dy < 0
                 currentIndex = if (forward) {
                     (currentIndex + 1) % cards.size
@@ -428,6 +455,7 @@ class NowBarPillView(context: Context) : FrameLayout(context) {
         compactRow.addView(waveformView, waveLp)
         compactRow.addView(quickPlayBtn, playLp)
         compactRow.addView(dotsIndicator)
+        compactRow.addView(verticalDots)
 
         mediaProgressRow.addView(
             mediaProgressBar,
@@ -447,7 +475,20 @@ class NowBarPillView(context: Context) : FrameLayout(context) {
         expandedSection.addView(controlsRow)
 
         container.addView(compactRow)
+        container.addView(
+            miniProgressBar,
+            LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(3)).apply {
+                topMargin = dp(4)
+                marginStart = dp(6)
+                marginEnd = dp(6)
+            }
+        )
         container.addView(expandedSection)
+
+        val peek2Lp = LayoutParams(dp(190), dp(38), Gravity.BOTTOM or Gravity.CENTER_HORIZONTAL).apply {
+            topMargin = dp(11)
+        }
+        addView(stackPeek2, peek2Lp)
 
         val peekLp = LayoutParams(dp(208), dp(42), Gravity.BOTTOM or Gravity.CENTER_HORIZONTAL).apply {
             topMargin = dp(6)
@@ -514,11 +555,37 @@ class NowBarPillView(context: Context) : FrameLayout(context) {
 
     private fun cardPriority(card: NowBarCard): Int = when (card) {
         is NowBarCard.Call -> 0
-        is NowBarCard.LiveApp -> 1
-        is NowBarCard.SystemEvent -> 2
-        is NowBarCard.Timer -> 3
-        is NowBarCard.Media -> 4
-        is NowBarCard.Charging -> 5
+        is NowBarCard.Media -> if (card.isPlaying) 1 else 4
+        is NowBarCard.Charging -> 2
+        is NowBarCard.Timer -> 2
+        is NowBarCard.LiveApp -> 3
+        is NowBarCard.SystemEvent -> 5
+    }
+
+    private fun updateVerticalDots(total: Int, active: Int) {
+        verticalDots.removeAllViews()
+        if (total <= 1) {
+            verticalDots.visibility = View.GONE
+            return
+        }
+        val count = total.coerceAtMost(5)
+        val activeIdx = if (total <= 5) active else ((active * (count - 1)) / (total - 1).coerceAtLeast(1))
+        for (i in 0 until count) {
+            val isSel = i == activeIdx
+            val dot = View(context).apply {
+                background = GradientDrawable().apply {
+                    setColor(if (isSel) Color.WHITE else Color.parseColor("#55FFFFFF"))
+                    cornerRadius = 999f
+                }
+            }
+            verticalDots.addView(
+                dot,
+                LinearLayout.LayoutParams(dp(4), dp(if (isSel) 11 else 4)).apply {
+                    topMargin = if (i == 0) 0 else dp(3)
+                }
+            )
+        }
+        verticalDots.visibility = View.VISIBLE
     }
 
     fun updateCard(card: NowBarCard) {
@@ -1067,8 +1134,25 @@ class NowBarPillView(context: Context) : FrameLayout(context) {
         expandedInfoText.setTextColor(if (followLight) Color.parseColor("#E614161D") else Color.parseColor("#E6FFFFFF"))
         val isSysEventTop = card is NowBarCard.SystemEvent
         stackPeek.visibility = if (!isExpanded && !isSlimMini && !isSysEventTop && cards.size > 1) View.VISIBLE else View.GONE
-        dotsIndicator.text = if (!isSysEventTop && cards.size > 1) "${currentIndex + 1}/${cards.size}" else ""
-        dotsIndicator.visibility = if (!isSysEventTop && cards.size > 1 && !isSlimMini) View.VISIBLE else View.GONE
+        stackPeek2.visibility = if (!isExpanded && !isSlimMini && !isSysEventTop && cards.size > 2) View.VISIBLE else View.GONE
+        dotsIndicator.visibility = View.GONE
+        if (!isSysEventTop && cards.size > 1 && !isSlimMini) {
+            updateVerticalDots(cards.size, currentIndex)
+        } else {
+            verticalDots.visibility = View.GONE
+        }
+        // Slim bottom progress bar for collapsed Media / Charging cards
+        if (!isExpanded && !isSlimMini && card is NowBarCard.Media && card.durationMs > 0L) {
+            miniProgressBar.progress = ((card.positionMs * 100L) / card.durationMs).toInt().coerceIn(0, 100)
+            miniProgressBar.progressTintList = android.content.res.ColorStateList.valueOf(Color.parseColor("#34D17A"))
+            miniProgressBar.visibility = View.VISIBLE
+        } else if (!isExpanded && !isSlimMini && card is NowBarCard.Charging) {
+            miniProgressBar.progress = card.level.coerceIn(0, 100)
+            miniProgressBar.progressTintList = android.content.res.ColorStateList.valueOf(Color.parseColor("#34C759"))
+            miniProgressBar.visibility = View.VISIBLE
+        } else {
+            miniProgressBar.visibility = View.GONE
+        }
 
         autoCollapseHandler.removeCallbacks(callTickRunnable)
         if (card !is NowBarCard.LiveApp && !unlockAnimActive) {
