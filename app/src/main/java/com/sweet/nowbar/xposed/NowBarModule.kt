@@ -52,6 +52,7 @@ class NowBarModule : IXposedHookLoadPackage {
     private var faceHooksMatched = 0
     private var isBiometricScanning = false
     private var isShowingBiometricResult = false
+    private var lastBiometricFailMs = 0L
     private var isBiometricDialogVisible = false
     private var canSkipBouncer = false
     private var keyguardStateControllerRef: Any? = null
@@ -134,7 +135,7 @@ class NowBarModule : IXposedHookLoadPackage {
                 val locked = (km?.isDeviceLocked ?: false) && !canSkipBouncer
                 view.setPrivacyLocked(hideLockContent && locked)
                 if (locked) {
-                    mainHandler.postDelayed(this, 450L)
+                    mainHandler.postDelayed(this, 160L)
                 }
             }
         }
@@ -1515,8 +1516,18 @@ class NowBarModule : IXposedHookLoadPackage {
 
     private val hideCameraOverlayRunnable = Runnable {
         isShowingBiometricResult = false
-        setCameraStatusLabel(null)
-        cameraLockOverlay?.visibility = View.GONE
+        val ov = cameraLockOverlay
+        if (ov != null && ov.visibility == View.VISIBLE) {
+            ov.animate().cancel()
+            ov.animate().alpha(0f).setDuration(180L).withEndAction {
+                setCameraStatusLabel(null)
+                ov.visibility = View.GONE
+                ov.alpha = 1f
+            }.start()
+        } else {
+            setCameraStatusLabel(null)
+            ov?.visibility = View.GONE
+        }
     }
 
     private fun onFaceUnlockScanning() {
@@ -1524,23 +1535,29 @@ class NowBarModule : IXposedHookLoadPackage {
         val icon = cameraLockIcon ?: return
         if (!moduleEnabled || (lockIconMode != 0 && lockIconMode != 2)) return
         if (isShowingBiometricResult) return
+        if (SystemClock.elapsedRealtime() - lastBiometricFailMs < 500L) return
         isBiometricScanning = true
         mainHandler.removeCallbacks(hideCameraOverlayRunnable)
         mainHandler.removeCallbacks(faceScanTimeoutRunnable)
+        overlay.animate().cancel()
+        overlay.alpha = 1f
         overlay.visibility = View.VISIBLE
         icon.setState(FaceIdLockIconView.State.SCANNING)
         setCameraStatusLabel("جاري التعرف...")
-        mainHandler.postDelayed(faceScanTimeoutRunnable, 4000L)
+        mainHandler.postDelayed(faceScanTimeoutRunnable, 3500L)
     }
 
     private fun onFaceUnlockResult(success: Boolean) {
         val overlay = cameraLockOverlay ?: return
         val icon = cameraLockIcon ?: return
         if (!moduleEnabled || (lockIconMode != 0 && lockIconMode != 2)) return
+        if (success && isShowingBiometricResult) return
         isBiometricScanning = false
         isShowingBiometricResult = true
         mainHandler.removeCallbacks(hideCameraOverlayRunnable)
         mainHandler.removeCallbacks(faceScanTimeoutRunnable)
+        overlay.animate().cancel()
+        overlay.alpha = 1f
         overlay.visibility = View.VISIBLE
         if (success) {
             wasPrivacyLockedForCam = false
@@ -1549,6 +1566,7 @@ class NowBarModule : IXposedHookLoadPackage {
             triggerCameraRingPulse("#34D17A")
             mainHandler.postDelayed(hideCameraOverlayRunnable, faceIdHideDs * 100L)
         } else {
+            lastBiometricFailMs = SystemClock.elapsedRealtime()
             icon.setState(FaceIdLockIconView.State.FAILURE)
             setCameraStatusLabel("فشل التعرف")
             triggerCameraRingPulse("#FF5A5F")
@@ -1561,7 +1579,7 @@ class NowBarModule : IXposedHookLoadPackage {
                     setCameraStatusLabel(null)
                     overlay.visibility = View.GONE
                 }
-            }, 950L)
+            }, 900L)
         }
     }
 

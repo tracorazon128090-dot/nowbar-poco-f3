@@ -98,9 +98,9 @@ class FaceIdLockIconView(context: Context) : View(context) {
     private var lastFrameNanos: Long = 0L
     private var frameLoopRunning = false
 
-    private val morphSpring = Spring(0f, 280f, 24f)
-    private val checkSpring = Spring(0f, 180f, 20f)
-    private val colorSpring = Spring(0f, 240f, 28f)
+    private val morphSpring = Spring(0f, 460f, 30f)
+    private val checkSpring = Spring(0f, 380f, 26f)
+    private val colorSpring = Spring(0f, 480f, 34f)
     private val allSprings = listOf(morphSpring, checkSpring, colorSpring)
 
     private var fromColor: Int = idleColor
