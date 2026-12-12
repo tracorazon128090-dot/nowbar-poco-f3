@@ -19,11 +19,14 @@ import android.widget.ScrollView
 import android.widget.SeekBar
 import android.widget.TextView
 import android.widget.Toast
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.appcompat.app.AppCompatActivity
 import com.google.android.material.button.MaterialButton
 import com.google.android.material.materialswitch.MaterialSwitch
 import com.sweet.nowbar.model.NowBarActions
 import com.sweet.nowbar.service.NowBarNotificationListener
+import org.json.JSONArray
+import org.json.JSONObject
 
 class MainActivity : AppCompatActivity() {
 
@@ -33,6 +36,38 @@ class MainActivity : AppCompatActivity() {
     private var lastDiagnosticsReport: String = ""
     private var diagReplyReceived = false
     private val diagHandler = Handler(Looper.getMainLooper())
+
+    private val exportSettingsLauncher = registerForActivityResult(
+        ActivityResultContracts.CreateDocument("application/json")
+    ) { uri ->
+        if (uri == null) return@registerForActivityResult
+        runCatching {
+            val json = exportPrefsToJson()
+            contentResolver.openOutputStream(uri)?.use { out ->
+                out.write(json.toByteArray(Charsets.UTF_8))
+            } ?: error("تعذر فتح الملف للكتابة")
+            Toast.makeText(this, "تم تصدير الإعدادات بنجاح ✓", Toast.LENGTH_SHORT).show()
+        }.onFailure {
+            Toast.makeText(this, "فشل التصدير: ${it.message}", Toast.LENGTH_LONG).show()
+        }
+    }
+
+    private val importSettingsLauncher = registerForActivityResult(
+        ActivityResultContracts.OpenDocument()
+    ) { uri ->
+        if (uri == null) return@registerForActivityResult
+        runCatching {
+            val text = contentResolver.openInputStream(uri)?.use { inp ->
+                inp.readBytes().toString(Charsets.UTF_8)
+            } ?: error("تعذر قراءة الملف")
+            importPrefsFromJson(text)
+            pushSettings()
+            Toast.makeText(this, "تم استيراد الإعدادات بنجاح ✓", Toast.LENGTH_SHORT).show()
+            recreate()
+        }.onFailure {
+            Toast.makeText(this, "فشل الاستيراد: ${it.message}", Toast.LENGTH_LONG).show()
+        }
+    }
 
     private val diagReceiver = object : BroadcastReceiver() {
         override fun onReceive(context: Context, intent: Intent) {
@@ -245,6 +280,20 @@ class MainActivity : AppCompatActivity() {
             }
         }
 
+        val exportBtn = MaterialButton(this).apply {
+            text = "📤 تصدير الإعدادات (JSON)"
+            setOnClickListener {
+                exportSettingsLauncher.launch("nowbar_backup.json")
+            }
+        }
+
+        val importBtn = MaterialButton(this).apply {
+            text = "📥 استيراد الإعدادات (JSON)"
+            setOnClickListener {
+                importSettingsLauncher.launch(arrayOf("application/json", "text/plain", "*/*"))
+            }
+        }
+
         val resetBtn = MaterialButton(this).apply {
             text = "↺ إعادة ضبط الإعدادات والموقع الافتراضي"
             setOnClickListener {
@@ -406,6 +455,7 @@ class MainActivity : AppCompatActivity() {
 
         tabDiag.addView(makeSection("التشخيص والتحكم بالنظام"))
         tabDiag.addView(makeRow(diagBtn, copyDiagBtn))
+        tabDiag.addView(makeRow(exportBtn, importBtn))
         tabDiag.addView(makeRow(restartSysUiBtn, resetBtn))
         tabDiag.addView(diagStatusView)
 
@@ -541,6 +591,58 @@ class MainActivity : AppCompatActivity() {
                 putExtra(NowBarActions.EXTRA_POSITION, 95000L)
             }
         })
+    }
+
+    private fun exportPrefsToJson(): String {
+        val prefsObj = JSONObject()
+        for ((k, v) in prefs.all) {
+            val entry = JSONObject()
+            when (v) {
+                is Boolean -> entry.put("t", "b").put("v", v)
+                is Int -> entry.put("t", "i").put("v", v)
+                is Long -> entry.put("t", "l").put("v", v)
+                is Float -> entry.put("t", "f").put("v", v.toDouble())
+                is String -> entry.put("t", "s").put("v", v)
+                is Set<*> -> {
+                    val arr = JSONArray()
+                    v.filterIsInstance<String>().forEach { arr.put(it) }
+                    entry.put("t", "ss").put("v", arr)
+                }
+                else -> continue
+            }
+            prefsObj.put(k, entry)
+        }
+        return JSONObject()
+            .put("version", 1)
+            .put("prefs", prefsObj)
+            .toString(2)
+    }
+
+    private fun importPrefsFromJson(jsonText: String) {
+        val root = JSONObject(jsonText)
+        val prefsObj = root.optJSONObject("prefs") ?: error("ملف JSON غير صالح")
+        val editor = prefs.edit().clear()
+        val keys = prefsObj.keys()
+        while (keys.hasNext()) {
+            val k = keys.next()
+            val entry = prefsObj.optJSONObject(k) ?: continue
+            when (entry.optString("t")) {
+                "b" -> editor.putBoolean(k, entry.optBoolean("v"))
+                "i" -> editor.putInt(k, entry.optInt("v"))
+                "l" -> editor.putLong(k, entry.optLong("v"))
+                "f" -> editor.putFloat(k, entry.optDouble("v").toFloat())
+                "s" -> editor.putString(k, entry.optString("v"))
+                "ss" -> {
+                    val arr = entry.optJSONArray("v") ?: JSONArray()
+                    val set = mutableSetOf<String>()
+                    for (i in 0 until arr.length()) {
+                        set.add(arr.optString(i))
+                    }
+                    editor.putStringSet(k, set)
+                }
+            }
+        }
+        editor.apply()
     }
 
     private fun isNotificationServiceEnabled(): Boolean {
