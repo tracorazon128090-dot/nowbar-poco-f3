@@ -151,4 +151,7 @@ object NowBarActions {
     const val EXTRA_FACEID_SHOW_LABEL = "faceid_show_label"
     const val EXTRA_MINI_SIZE_MODE = "mini_size_mode"
     const val EXTRA_SHOW_CAMERA_EVENT = "show_camera_event"
+    const val EXTRA_COLLAPSE_DELAY_SEC = "collapse_delay_sec"
+    const val EXTRA_EVENT_HIDE_SEC = "event_hide_sec"
+    const val EXTRA_FACEID_HIDE_DS = "faceid_hide_ds"
 }

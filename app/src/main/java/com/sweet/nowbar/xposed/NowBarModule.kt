@@ -51,6 +51,11 @@ class NowBarModule : IXposedHookLoadPackage {
     private var faceIdShowLabel = true
     private var faceHooksMatched = 0
     private var isBiometricScanning = false
+    private var canSkipBouncer = false
+    private var keyguardStateControllerRef: Any? = null
+    private var collapseDelaySec = 4
+    private var eventHideSec = 4
+    private var faceIdHideDs = 12 // deciseconds: 12 = 1.2s
     private var miniSizeMode = 1
     private var smartPopUntilMs = 0L
     private var smartPrivacyEnabled = false
@@ -247,6 +252,7 @@ class NowBarModule : IXposedHookLoadPackage {
                         Boolean::class.javaPrimitiveType,
                         object : XC_MethodHook() {
                             override fun afterHookedMethod(param: MethodHookParam) {
+                                keyguardStateControllerRef = param.thisObject
                                 val showing = param.args[0] as? Boolean ?: false
                                 val occluded = param.args[1] as? Boolean ?: false
                                 if (isKeyguardShowing != showing || isKeyguardOccluded != occluded) {
@@ -258,7 +264,28 @@ class NowBarModule : IXposedHookLoadPackage {
                         }
                     )
                 }
-                XposedBridge.log("NowBar: Hooked KeyguardStateControllerImpl for occlusion")
+                for (m in listOf("notifyKeyguardChanged", "setCanDismissLockScreen")) {
+                    runCatching {
+                        XposedBridge.hookAllMethods(ksc, m, object : XC_MethodHook() {
+                            override fun afterHookedMethod(param: MethodHookParam) {
+                                keyguardStateControllerRef = param.thisObject
+                                val canDismiss = runCatching {
+                                    XposedHelpers.callMethod(param.thisObject, "canDismissLockScreen") as? Boolean
+                                }.getOrNull() ?: false
+                                if (canSkipBouncer != canDismiss) {
+                                    canSkipBouncer = canDismiss
+                                    mainHandler.post {
+                                        if (canDismiss && isKeyguardShowing) {
+                                            onFaceUnlockResult(success = true)
+                                        }
+                                        updateVisibility()
+                                    }
+                                }
+                            }
+                        })
+                    }
+                }
+                XposedBridge.log("NowBar: Hooked KeyguardStateControllerImpl for occlusion + unlock")
             }
 
             val bouncerClass = XposedHelpers.findClassIfExists(
@@ -504,6 +531,9 @@ class NowBarModule : IXposedHookLoadPackage {
             hideInFg = prefs.getBoolean("hide_in_fg", false)
             systemEvents = prefs.getBoolean("system_events", true)
             showCameraEvent = prefs.getBoolean("show_camera_event", true)
+            collapseDelaySec = prefs.getInt("collapse_delay_sec", 4).coerceIn(2, 12)
+            eventHideSec = prefs.getInt("event_hide_sec", 4).coerceIn(2, 10)
+            faceIdHideDs = prefs.getInt("faceid_hide_ds", 12).coerceIn(5, 30)
             lockIconMode = prefs.getInt("lock_icon_mode", 0)
             smartPrivacyEnabled = prefs.getBoolean("smart_privacy", false)
             AxDynamicBarHooks.hideNativeLockIcon = prefs.getBoolean("hide_native_lock", false)
@@ -684,6 +714,7 @@ class NowBarModule : IXposedHookLoadPackage {
             pillView = view
             view.setLockIconMode(lockIconMode)
             view.setMiniSizeMode(miniSizeMode)
+            view.setAutoCollapseDelayMs(collapseDelaySec * 1000L)
             view.setSmartPrivacy(smartPrivacyEnabled, hideLockApps)
             view.setAppearancePrefs(edgeRounding, maxWidthPct, maxTextLines, showAsNotch, quickAnim, autoColor)
             attachCameraLockOverlay(context, wm)
@@ -1012,6 +1043,9 @@ class NowBarModule : IXposedHookLoadPackage {
                         hideInFg = intent.getBooleanExtra(NowBarActions.EXTRA_HIDE_IN_FG, hideInFg)
                         systemEvents = intent.getBooleanExtra(NowBarActions.EXTRA_SYSTEM_EVENTS, systemEvents)
                         showCameraEvent = intent.getBooleanExtra(NowBarActions.EXTRA_SHOW_CAMERA_EVENT, showCameraEvent)
+                        collapseDelaySec = intent.getIntExtra(NowBarActions.EXTRA_COLLAPSE_DELAY_SEC, collapseDelaySec).coerceIn(2, 12)
+                        eventHideSec = intent.getIntExtra(NowBarActions.EXTRA_EVENT_HIDE_SEC, eventHideSec).coerceIn(2, 10)
+                        faceIdHideDs = intent.getIntExtra(NowBarActions.EXTRA_FACEID_HIDE_DS, faceIdHideDs).coerceIn(5, 30)
                         lockIconMode = intent.getIntExtra(NowBarActions.EXTRA_LOCK_ICON_MODE, lockIconMode).coerceIn(0, 2)
                         smartPrivacyEnabled = intent.getBooleanExtra(NowBarActions.EXTRA_SMART_PRIVACY, smartPrivacyEnabled)
                         AxDynamicBarHooks.hideNativeLockIcon = intent.getBooleanExtra(NowBarActions.EXTRA_HIDE_NATIVE_LOCK, AxDynamicBarHooks.hideNativeLockIcon)
@@ -1047,6 +1081,9 @@ class NowBarModule : IXposedHookLoadPackage {
                             .putBoolean("hide_in_fg", hideInFg)
                             .putBoolean("system_events", systemEvents)
                             .putBoolean("show_camera_event", showCameraEvent)
+                            .putInt("collapse_delay_sec", collapseDelaySec)
+                            .putInt("event_hide_sec", eventHideSec)
+                            .putInt("faceid_hide_ds", faceIdHideDs)
                             .putInt("lock_icon_mode", lockIconMode)
                             .putBoolean("smart_privacy", smartPrivacyEnabled)
                             .putBoolean("hide_native_lock", AxDynamicBarHooks.hideNativeLockIcon)
@@ -1061,6 +1098,7 @@ class NowBarModule : IXposedHookLoadPackage {
                         view.setPillTheme(theme)
                         view.setLockIconMode(lockIconMode)
                         view.setMiniSizeMode(miniSizeMode)
+                        view.setAutoCollapseDelayMs(collapseDelaySec * 1000L)
                         view.setSmartPrivacy(smartPrivacyEnabled, hideLockApps)
                         view.setAppearancePrefs(edgeRounding, maxWidthPct, maxTextLines, showAsNotch, quickAnim, autoColor)
                         applyWindowPosition()
@@ -1083,7 +1121,7 @@ class NowBarModule : IXposedHookLoadPackage {
                             append("Keyguard: $isKeyguardShowing | Occluded: $isKeyguardOccluded\n")
                             append("Dozing: $isDozing | DozeAmt: $dozeAmount | DispState: $dispState\n")
                             append("ShadeState: $statusBarState | Expanded: $isCardExpanded\n")
-                            append("ShadeOpen: $isShadeExpanded | QsOpen: $isQsExpanded | Hooks: $shadeHooksMatched | FaceHooks: $faceHooksMatched\n")
+                            append("ShadeOpen: $isShadeExpanded | QsOpen: $isQsExpanded | Hooks: $shadeHooksMatched | FaceHooks: $faceHooksMatched | CanSkip: $canSkipBouncer\n")
                             append("Allowed Apps: ${AxDynamicBarHooks.allowedApps.size}\n")
                             append("Last Error: $lastError")
                         }
@@ -1184,14 +1222,15 @@ class NowBarModule : IXposedHookLoadPackage {
 
     private fun showTransientSystemEvent(id: String, title: String, subtitle: String, iconType: String) {
         val view = pillView ?: return
+        val durMs = eventHideSec * 1000L
         temporarilyHidden = false
         view.updateCard(NowBarCard.SystemEvent(id, title, subtitle, iconType))
-        smartPeekUntilMs = SystemClock.elapsedRealtime() + 4000L
+        smartPeekUntilMs = SystemClock.elapsedRealtime() + durMs
         mainHandler.removeCallbacks(smartPeekClearRunnable)
         mainHandler.postDelayed({
             view.removeCard("sys_$id")
             updateVisibility()
-        }, 4100L)
+        }, durMs + 100L)
         updateVisibility()
     }
 
@@ -1206,9 +1245,10 @@ class NowBarModule : IXposedHookLoadPackage {
 
     private fun triggerSmartPeek() {
         if (!isKeyguardShowing && showOnHome) {
-            smartPeekUntilMs = SystemClock.elapsedRealtime() + 4500L
+            val durMs = eventHideSec * 1000L
+            smartPeekUntilMs = SystemClock.elapsedRealtime() + durMs
             mainHandler.removeCallbacks(smartPeekClearRunnable)
-            mainHandler.postDelayed(smartPeekClearRunnable, 4600L)
+            mainHandler.postDelayed(smartPeekClearRunnable, durMs + 100L)
             updateVisibility()
         }
     }
@@ -1246,9 +1286,16 @@ class NowBarModule : IXposedHookLoadPackage {
         view.setAodMode(allowAodPeek && !isRealLockScreen)
         view.setMiniMode(!isKeyguardShowing && isUnlockedStatusBar && !isCardExpanded && !isSmartPop)
 
-        val privacyLocked = isKeyguardShowing && hideLockContent && (km?.isDeviceLocked ?: false)
+        val kscUnlocked = keyguardStateControllerRef?.let { ref ->
+            runCatching { XposedHelpers.callMethod(ref, "canDismissLockScreen") as? Boolean }.getOrNull()
+        } ?: false
+        if (kscUnlocked) canSkipBouncer = true
+        else if (!isKeyguardShowing) canSkipBouncer = false
+
+        val deviceActuallyLocked = (km?.isDeviceLocked ?: false) && !canSkipBouncer
+        val privacyLocked = isKeyguardShowing && hideLockContent && deviceActuallyLocked
         view.setPrivacyLocked(privacyLocked)
-        updateCameraLockOverlay(privacyLocked, displayOn && !isAodScreen)
+        updateCameraLockOverlay(isKeyguardShowing && deviceActuallyLocked, displayOn && !isAodScreen)
         mainHandler.removeCallbacks(lockPrivacyPollRunnable)
         if (privacyLocked && displayOn) {
             mainHandler.postDelayed(lockPrivacyPollRunnable, 800L)
@@ -1415,7 +1462,7 @@ class NowBarModule : IXposedHookLoadPackage {
             icon.setState(FaceIdLockIconView.State.SUCCESS)
             setCameraStatusLabel("تم الفتح")
             triggerCameraRingPulse("#34D17A")
-            mainHandler.postDelayed(hideCameraOverlayRunnable, 1150L)
+            mainHandler.postDelayed(hideCameraOverlayRunnable, faceIdHideDs * 100L)
         } else {
             icon.setState(FaceIdLockIconView.State.FAILURE)
             setCameraStatusLabel("فشل التعرف")
@@ -1454,7 +1501,7 @@ class NowBarModule : IXposedHookLoadPackage {
             icon.setState(FaceIdLockIconView.State.SUCCESS)
             setCameraStatusLabel("تم الفتح")
             triggerCameraRingPulse("#34D17A")
-            mainHandler.postDelayed(hideCameraOverlayRunnable, 1150L)
+            mainHandler.postDelayed(hideCameraOverlayRunnable, faceIdHideDs * 100L)
         } else if (!privacyLocked) {
             setCameraStatusLabel(null)
             overlay.visibility = View.GONE

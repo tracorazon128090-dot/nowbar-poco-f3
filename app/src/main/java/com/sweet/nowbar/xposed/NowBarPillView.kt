@@ -59,6 +59,7 @@ class NowBarPillView(context: Context) : FrameLayout(context) {
     private var lockIconMode = 0 // 0 = camera only, 1 = card only, 2 = both
     private var smartPrivacyEnabled = false
     private var smartPrivacyApps: Set<String> = emptySet()
+    private var autoCollapseDelayMs = 4000L
     private var activeReplyNotifKey: String = ""
     private var miniMode = false
     private var miniSizeMode = 1 // 0 = slim (144dp), 1 = medium (168dp), 2 = full (216dp)
@@ -582,6 +583,10 @@ class NowBarPillView(context: Context) : FrameLayout(context) {
         }
     }
 
+    fun setAutoCollapseDelayMs(ms: Long) {
+        autoCollapseDelayMs = ms.coerceIn(2000L, 12000L)
+    }
+
     fun setSmartPrivacy(enabled: Boolean, apps: Set<String>) {
         if (smartPrivacyEnabled != enabled || smartPrivacyApps != apps) {
             smartPrivacyEnabled = enabled
@@ -886,7 +891,7 @@ class NowBarPillView(context: Context) : FrameLayout(context) {
     private fun scheduleAutoCollapseIfExpanded() {
         autoCollapseHandler.removeCallbacks(autoCollapseRunnable)
         if (isExpanded && replyRow.visibility != View.VISIBLE) {
-            autoCollapseHandler.postDelayed(autoCollapseRunnable, 4000L)
+            autoCollapseHandler.postDelayed(autoCollapseRunnable, autoCollapseDelayMs)
         }
     }
 
