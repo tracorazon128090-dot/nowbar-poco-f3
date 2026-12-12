@@ -133,7 +133,7 @@ class NowBarPillView(context: Context) : FrameLayout(context) {
         gravity = Gravity.CENTER
         minimumWidth = dp(200)
         setPadding(dp(12), dp(7), dp(12), dp(7))
-        background = createPillBackground(false, Color.parseColor("#F512141A"))
+        background = createPillBackground(false, Color.parseColor("#FF12141A"))
         elevation = dp(12).toFloat()
         outlineProvider = object : ViewOutlineProvider() {
             override fun getOutline(view: View, outline: Outline) {
@@ -1554,7 +1554,7 @@ class NowBarPillView(context: Context) : FrameLayout(context) {
 
     private fun createChargingProgressBackground(level: Int, radiusPx: Float): Drawable {
         val background = GradientDrawable().apply {
-            setColor(Color.parseColor("#F512141A"))
+            setColor(Color.parseColor("#FF12141A"))
             cornerRadius = radiusPx
             setStroke(dp(1), Color.parseColor("#38FFFFFF"))
         }

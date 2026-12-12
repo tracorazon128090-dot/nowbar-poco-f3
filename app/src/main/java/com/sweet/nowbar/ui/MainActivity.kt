@@ -501,7 +501,7 @@ class MainActivity : AppCompatActivity() {
         tabPosition.addView(scaleBar)
         tabPosition.addView(makeSection("كبسولة Face ID حول الكاميرا"))
         makeIntSlider(tabPosition, "حجم أيقونة Face ID", "faceid_size_dp", 18, 36, 24, "dp")
-        makeIntSlider(tabPosition, "إزاحة رأسية لـ Face ID", "faceid_offset_y", 0, 32, 6, "dp")
+        makeIntSlider(tabPosition, "إزاحة رأسية لـ Face ID", "faceid_offset_y", 0, 80, 38, "dp")
 
         tabAppearance.addView(makeSection("المظهر والأنيميشن"))
         tabAppearance.addView(themeBtn)
@@ -624,7 +624,7 @@ class MainActivity : AppCompatActivity() {
             putExtra(NowBarActions.EXTRA_SMART_PRIVACY, prefs.getBoolean("smart_privacy", false))
             putExtra(NowBarActions.EXTRA_HIDE_NATIVE_LOCK, prefs.getBoolean("hide_native_lock", false))
             putExtra(NowBarActions.EXTRA_FACEID_SIZE_DP, prefs.getInt("faceid_size_dp", 24))
-            putExtra(NowBarActions.EXTRA_FACEID_OFFSET_Y, prefs.getInt("faceid_offset_y", 6))
+            putExtra(NowBarActions.EXTRA_FACEID_OFFSET_Y, prefs.getInt("faceid_offset_y", 38))
             putExtra(NowBarActions.EXTRA_FACEID_SHOW_LABEL, prefs.getBoolean("faceid_show_label", true))
             putExtra(NowBarActions.EXTRA_MINI_SIZE_MODE, prefs.getInt("mini_size_mode", 1))
             val hideLockApps = prefs.getStringSet("hide_lock_apps", emptySet()) ?: emptySet()

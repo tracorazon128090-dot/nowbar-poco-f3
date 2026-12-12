@@ -47,8 +47,10 @@ class NowBarModule : IXposedHookLoadPackage {
     private var wasPrivacyLockedForCam = false
     private var lockIconMode = 0
     private var faceIdSizeDp = 24
-    private var faceIdOffsetY = 6
+    private var faceIdOffsetY = 38
     private var faceIdShowLabel = true
+    private var faceHooksMatched = 0
+    private var isBiometricScanning = false
     private var miniSizeMode = 1
     private var smartPopUntilMs = 0L
     private var smartPrivacyEnabled = false
@@ -101,6 +103,13 @@ class NowBarModule : IXposedHookLoadPackage {
     private var lastShouldShow: Boolean = false
     private val mainHandler by lazy(LazyThreadSafetyMode.NONE) { Handler(Looper.getMainLooper()) }
     private val smartPeekClearRunnable = Runnable { updateVisibility() }
+    private val faceScanTimeoutRunnable = Runnable {
+        if (isBiometricScanning) {
+            isBiometricScanning = false
+            cameraLockIcon?.setState(FaceIdLockIconView.State.LOCKED)
+            setCameraStatusLabel(null)
+        }
+    }
     private val lockPrivacyPollRunnable = object : Runnable {
         override fun run() {
             val ctx = systemContext ?: return
@@ -399,6 +408,74 @@ class NowBarModule : IXposedHookLoadPackage {
                     shadeHooksMatched++
                 }
             }
+
+            // Real Face Unlock / Biometric hooks on KeyguardUpdateMonitor
+            val kum = XposedHelpers.findClassIfExists("com.android.keyguard.KeyguardUpdateMonitor", classLoader)
+            if (kum != null) {
+                for (m in listOf("handleFaceAcquired", "onBiometricAcquired", "handleFaceAuthenticated")) {
+                    runCatching {
+                        XposedBridge.hookAllMethods(kum, m, object : XC_MethodHook() {
+                            override fun afterHookedMethod(param: MethodHookParam) {
+                                mainHandler.post {
+                                    if (m == "handleFaceAuthenticated") {
+                                        onFaceUnlockResult(success = true)
+                                    } else {
+                                        onFaceUnlockScanning()
+                                    }
+                                }
+                            }
+                        })
+                        faceHooksMatched++
+                    }
+                }
+                for (m in listOf("handleBiometricAuthenticated", "onBiometricAuthenticated")) {
+                    runCatching {
+                        XposedBridge.hookAllMethods(kum, m, object : XC_MethodHook() {
+                            override fun afterHookedMethod(param: MethodHookParam) {
+                                mainHandler.post { onFaceUnlockResult(success = true) }
+                            }
+                        })
+                        faceHooksMatched++
+                    }
+                }
+                for (m in listOf("handleFaceAuthFailed", "handleBiometricAuthFailed", "handleFaceError", "onBiometricAuthFailed", "onBiometricError")) {
+                    runCatching {
+                        XposedBridge.hookAllMethods(kum, m, object : XC_MethodHook() {
+                            override fun afterHookedMethod(param: MethodHookParam) {
+                                mainHandler.post { onFaceUnlockResult(success = false) }
+                            }
+                        })
+                        faceHooksMatched++
+                    }
+                }
+                for (m in listOf("setFaceRunningState", "handleFaceRunningStateChanged")) {
+                    runCatching {
+                        XposedBridge.hookAllMethods(kum, m, object : XC_MethodHook() {
+                            override fun afterHookedMethod(param: MethodHookParam) {
+                                val arg = param.args.firstOrNull()
+                                val running = when (arg) {
+                                    is Boolean -> arg
+                                    is Int -> arg != 0
+                                    else -> false
+                                }
+                                mainHandler.post {
+                                    if (running) onFaceUnlockScanning()
+                                    else if (isBiometricScanning) {
+                                        isBiometricScanning = false
+                                        mainHandler.removeCallbacks(faceScanTimeoutRunnable)
+                                        if (isKeyguardShowing) {
+                                            cameraLockIcon?.setState(FaceIdLockIconView.State.LOCKED)
+                                            setCameraStatusLabel(null)
+                                        }
+                                    }
+                                }
+                            }
+                        })
+                        faceHooksMatched++
+                    }
+                }
+                XposedBridge.log("NowBar: Hooked KeyguardUpdateMonitor face callbacks ($faceHooksMatched)")
+            }
         } catch (t: Throwable) {
             XposedBridge.log("NowBar: hookKeyguardState warning: ${t.message}")
         }
@@ -429,7 +506,7 @@ class NowBarModule : IXposedHookLoadPackage {
             smartPrivacyEnabled = prefs.getBoolean("smart_privacy", false)
             AxDynamicBarHooks.hideNativeLockIcon = prefs.getBoolean("hide_native_lock", false)
             faceIdSizeDp = prefs.getInt("faceid_size_dp", 24)
-            faceIdOffsetY = prefs.getInt("faceid_offset_y", 6)
+            faceIdOffsetY = prefs.getInt("faceid_offset_y", 38)
             faceIdShowLabel = prefs.getBoolean("faceid_show_label", true)
             miniSizeMode = prefs.getInt("mini_size_mode", 1)
             hideLockApps = prefs.getStringSet("hide_lock_apps", emptySet())?.toSet() ?: emptySet()
@@ -936,7 +1013,7 @@ class NowBarModule : IXposedHookLoadPackage {
                         smartPrivacyEnabled = intent.getBooleanExtra(NowBarActions.EXTRA_SMART_PRIVACY, smartPrivacyEnabled)
                         AxDynamicBarHooks.hideNativeLockIcon = intent.getBooleanExtra(NowBarActions.EXTRA_HIDE_NATIVE_LOCK, AxDynamicBarHooks.hideNativeLockIcon)
                         faceIdSizeDp = intent.getIntExtra(NowBarActions.EXTRA_FACEID_SIZE_DP, faceIdSizeDp).coerceIn(18, 36)
-                        faceIdOffsetY = intent.getIntExtra(NowBarActions.EXTRA_FACEID_OFFSET_Y, faceIdOffsetY).coerceIn(0, 32)
+                        faceIdOffsetY = intent.getIntExtra(NowBarActions.EXTRA_FACEID_OFFSET_Y, faceIdOffsetY).coerceIn(0, 80)
                         faceIdShowLabel = intent.getBooleanExtra(NowBarActions.EXTRA_FACEID_SHOW_LABEL, faceIdShowLabel)
                         miniSizeMode = intent.getIntExtra(NowBarActions.EXTRA_MINI_SIZE_MODE, miniSizeMode).coerceIn(0, 2)
                         applyCameraOverlayAppearance()
@@ -1002,7 +1079,7 @@ class NowBarModule : IXposedHookLoadPackage {
                             append("Keyguard: $isKeyguardShowing | Occluded: $isKeyguardOccluded\n")
                             append("Dozing: $isDozing | DozeAmt: $dozeAmount | DispState: $dispState\n")
                             append("ShadeState: $statusBarState | Expanded: $isCardExpanded\n")
-                            append("ShadeOpen: $isShadeExpanded | QsOpen: $isQsExpanded | Hooks: $shadeHooksMatched\n")
+                            append("ShadeOpen: $isShadeExpanded | QsOpen: $isQsExpanded | Hooks: $shadeHooksMatched | FaceHooks: $faceHooksMatched\n")
                             append("Allowed Apps: ${AxDynamicBarHooks.allowedApps.size}\n")
                             append("Last Error: $lastError")
                         }
@@ -1306,6 +1383,49 @@ class NowBarModule : IXposedHookLoadPackage {
     private val hideCameraOverlayRunnable = Runnable {
         setCameraStatusLabel(null)
         cameraLockOverlay?.visibility = View.GONE
+    }
+
+    private fun onFaceUnlockScanning() {
+        val overlay = cameraLockOverlay ?: return
+        val icon = cameraLockIcon ?: return
+        if (!moduleEnabled || (lockIconMode != 0 && lockIconMode != 2)) return
+        isBiometricScanning = true
+        mainHandler.removeCallbacks(hideCameraOverlayRunnable)
+        mainHandler.removeCallbacks(faceScanTimeoutRunnable)
+        overlay.visibility = View.VISIBLE
+        icon.setState(FaceIdLockIconView.State.SCANNING)
+        setCameraStatusLabel("جاري التعرف...")
+        mainHandler.postDelayed(faceScanTimeoutRunnable, 4000L)
+    }
+
+    private fun onFaceUnlockResult(success: Boolean) {
+        val overlay = cameraLockOverlay ?: return
+        val icon = cameraLockIcon ?: return
+        if (!moduleEnabled || (lockIconMode != 0 && lockIconMode != 2)) return
+        isBiometricScanning = false
+        mainHandler.removeCallbacks(hideCameraOverlayRunnable)
+        mainHandler.removeCallbacks(faceScanTimeoutRunnable)
+        overlay.visibility = View.VISIBLE
+        if (success) {
+            wasPrivacyLockedForCam = false
+            icon.setState(FaceIdLockIconView.State.SUCCESS)
+            setCameraStatusLabel("تم الفتح")
+            triggerCameraRingPulse("#34D17A")
+            mainHandler.postDelayed(hideCameraOverlayRunnable, 1150L)
+        } else {
+            icon.setState(FaceIdLockIconView.State.FAILURE)
+            setCameraStatusLabel("فشل التعرف")
+            triggerCameraRingPulse("#FF5A5F")
+            mainHandler.postDelayed({
+                if (isKeyguardShowing && !isBiometricScanning) {
+                    setCameraStatusLabel(null)
+                    icon.setState(FaceIdLockIconView.State.LOCKED)
+                } else if (!isKeyguardShowing) {
+                    setCameraStatusLabel(null)
+                    overlay.visibility = View.GONE
+                }
+            }, 950L)
+        }
     }
 
     private fun updateCameraLockOverlay(privacyLocked: Boolean, screenAwake: Boolean) {
