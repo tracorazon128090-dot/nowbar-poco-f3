@@ -118,13 +118,6 @@ class NowBarModule : IXposedHookLoadPackage {
     private var lastShouldShow: Boolean = false
     private val mainHandler by lazy(LazyThreadSafetyMode.NONE) { Handler(Looper.getMainLooper()) }
     private val smartPeekClearRunnable = Runnable { updateVisibility() }
-    private val faceScanTimeoutRunnable = Runnable {
-        if (isBiometricScanning) {
-            isBiometricScanning = false
-            cameraLockIcon?.setState(FaceIdLockIconView.State.LOCKED)
-            setCameraStatusLabel(null)
-        }
-    }
     private val lockPrivacyPollRunnable = object : Runnable {
         override fun run() {
             val ctx = systemContext ?: return
@@ -504,14 +497,7 @@ class NowBarModule : IXposedHookLoadPackage {
                                 }
                                 mainHandler.post {
                                     if (running) onFaceUnlockScanning()
-                                    else if (isBiometricScanning) {
-                                        isBiometricScanning = false
-                                        mainHandler.removeCallbacks(faceScanTimeoutRunnable)
-                                        if (isKeyguardShowing) {
-                                            cameraLockIcon?.setState(FaceIdLockIconView.State.LOCKED)
-                                            setCameraStatusLabel(null)
-                                        }
-                                    }
+                                    else onFaceUnlockStopped()
                                 }
                             }
                         })
@@ -535,6 +521,9 @@ class NowBarModule : IXposedHookLoadPackage {
                     if (hideFaceText && isView) {
                         param.result = null
                     }
+                } else if (isBiometricScanning && isKeyguardShowing && !isBiometricDialogVisible) {
+                    // Exact ROM sync: indication text cleared/changed away from "Recognizing face..."
+                    mainHandler.post { onFaceUnlockStopped() }
                 }
             }
 
@@ -625,14 +614,7 @@ class NowBarModule : IXposedHookLoadPackage {
                     XposedBridge.hookAllMethods(authCtrl, "hideAuthenticationDialog", object : XC_MethodHook() {
                         override fun afterHookedMethod(param: MethodHookParam) {
                             isBiometricDialogVisible = false
-                            mainHandler.post {
-                                if (isBiometricScanning && !isShowingBiometricResult) {
-                                    isBiometricScanning = false
-                                    mainHandler.removeCallbacks(faceScanTimeoutRunnable)
-                                    setCameraStatusLabel(null)
-                                    cameraLockOverlay?.visibility = View.GONE
-                                }
-                            }
+                            mainHandler.post { onFaceUnlockStopped() }
                         }
                     })
                     faceHooksMatched++
@@ -659,14 +641,7 @@ class NowBarModule : IXposedHookLoadPackage {
                         XposedBridge.hookAllMethods(acv, m, object : XC_MethodHook() {
                             override fun afterHookedMethod(param: MethodHookParam) {
                                 isBiometricDialogVisible = false
-                                mainHandler.post {
-                                    if (isBiometricScanning && !isShowingBiometricResult) {
-                                        isBiometricScanning = false
-                                        mainHandler.removeCallbacks(faceScanTimeoutRunnable)
-                                        setCameraStatusLabel(null)
-                                        cameraLockOverlay?.visibility = View.GONE
-                                    }
-                                }
+                                mainHandler.post { onFaceUnlockStopped() }
                             }
                         })
                     }
@@ -1001,10 +976,7 @@ class NowBarModule : IXposedHookLoadPackage {
                         if (intent.action == Intent.ACTION_SCREEN_OFF || intent.action == Intent.ACTION_USER_PRESENT || !isKeyguardShowing) {
                             isBouncerShowing = false
                             if (!isBiometricDialogVisible && !isShowingBiometricResult) {
-                                isBiometricScanning = false
-                                mainHandler.removeCallbacks(faceScanTimeoutRunnable)
-                                setCameraStatusLabel(null)
-                                cameraLockOverlay?.visibility = View.GONE
+                                onFaceUnlockStopped()
                             }
                         }
                         if (intent.action == Intent.ACTION_SCREEN_ON || intent.action == Intent.ACTION_SCREEN_OFF) {
@@ -1721,24 +1693,34 @@ class NowBarModule : IXposedHookLoadPackage {
         }
     }
 
+    private fun onFaceUnlockStopped() {
+        if (!isBiometricScanning || isShowingBiometricResult) return
+        isBiometricScanning = false
+        setCameraStatusLabel(null)
+        if (isKeyguardShowing && !isBouncerShowing && !canSkipBouncer) {
+            cameraLockIcon?.setState(FaceIdLockIconView.State.LOCKED)
+            cameraLockOverlay?.visibility = View.VISIBLE
+        } else {
+            cameraLockOverlay?.visibility = View.GONE
+        }
+    }
+
     private fun onFaceUnlockScanning() {
         val overlay = cameraLockOverlay ?: return
         val icon = cameraLockIcon ?: return
         if (!moduleEnabled || (lockIconMode != 0 && lockIconMode != 2)) return
-        // Critical fix: NEVER show "جاري التعرف..." on unlocked home screen OR when typing PIN
+        // Event-driven only: no artificial timeout; strictly follows ROM lockscreen or BiometricPrompt state
         if (!isKeyguardShowing && !isBiometricDialogVisible) return
         if (isBouncerShowing) return
         if (isShowingBiometricResult) return
         if (SystemClock.elapsedRealtime() - lastBiometricFailMs < 500L) return
         isBiometricScanning = true
         mainHandler.removeCallbacks(hideCameraOverlayRunnable)
-        mainHandler.removeCallbacks(faceScanTimeoutRunnable)
         overlay.animate().cancel()
         overlay.alpha = 1f
         overlay.visibility = View.VISIBLE
         icon.setState(FaceIdLockIconView.State.SCANNING)
         setCameraStatusLabel("جاري التعرف...")
-        mainHandler.postDelayed(faceScanTimeoutRunnable, 2000L)
     }
 
     private fun onFaceUnlockResult(success: Boolean) {
@@ -1749,7 +1731,6 @@ class NowBarModule : IXposedHookLoadPackage {
         isBiometricScanning = false
         isShowingBiometricResult = true
         mainHandler.removeCallbacks(hideCameraOverlayRunnable)
-        mainHandler.removeCallbacks(faceScanTimeoutRunnable)
         overlay.animate().cancel()
         overlay.alpha = 1f
         overlay.visibility = View.VISIBLE
@@ -1795,7 +1776,6 @@ class NowBarModule : IXposedHookLoadPackage {
         // If user switched to PIN bouncer, immediately clear any stuck scanning label
         if (isBouncerShowing && isBiometricScanning) {
             isBiometricScanning = false
-            mainHandler.removeCallbacks(faceScanTimeoutRunnable)
             setCameraStatusLabel(null)
         }
         // Critical fix: NEVER let polling overwrite an active SCANNING/SUCCESS/FAILURE animation
