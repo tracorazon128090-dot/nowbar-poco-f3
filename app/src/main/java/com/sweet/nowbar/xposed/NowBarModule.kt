@@ -59,6 +59,9 @@ class NowBarModule : IXposedHookLoadPackage {
     private var collapseDelaySec = 4
     private var eventHideSec = 4
     private var faceIdHideDs = 12 // deciseconds: 12 = 1.2s
+    private var hideFaceText = false
+    private var faceIdHaptics = true
+    private var lastFaceEvent = "none"
     private var miniSizeMode = 1
     private var smartPopUntilMs = 0L
     private var smartPrivacyEnabled = false
@@ -515,6 +518,50 @@ class NowBarModule : IXposedHookLoadPackage {
                 XposedBridge.log("NowBar: Hooked KeyguardUpdateMonitor face callbacks ($faceHooksMatched)")
             }
 
+            // Direct sync to KeyguardIndicationController / KeyguardIndicationTextView ("Recognizing face..." / "not recognized")
+            val handleIndicationText: (String, XC_MethodHook.MethodHookParam, Boolean) -> Unit = { txt, param, isView ->
+                val low = txt.lowercase()
+                val isFaceScan = low.contains("recognizing") || low.contains("scanning") || low.contains("looking for") || txt.contains("جاري التعرف")
+                val isFaceFail = low.contains("not recognized") || low.contains("didn't recognize") || low.contains("failed") || low.contains("try again") || txt.contains("فشل") || txt.contains("لم يتم التعرف")
+                if (isFaceScan || isFaceFail) {
+                    lastFaceEvent = "ind: ${txt.take(36)}"
+                    mainHandler.post {
+                        if (isFaceScan) onFaceUnlockScanning() else onFaceUnlockResult(success = false)
+                    }
+                    if (hideFaceText && isView) {
+                        param.result = null
+                    }
+                }
+            }
+
+            val kic = XposedHelpers.findClassIfExists("com.android.systemui.statusbar.KeyguardIndicationController", classLoader)
+            if (kic != null) {
+                for (m in listOf("showBiometricMessage", "showTransientIndication")) {
+                    runCatching {
+                        XposedBridge.hookAllMethods(kic, m, object : XC_MethodHook() {
+                            override fun beforeHookedMethod(param: MethodHookParam) {
+                                val cs = param.args.firstOrNull { it is CharSequence } as? CharSequence ?: return
+                                handleIndicationText(cs.toString(), param, false)
+                            }
+                        })
+                        faceHooksMatched++
+                    }
+                }
+            }
+
+            val kitv = XposedHelpers.findClassIfExists("com.android.systemui.statusbar.phone.KeyguardIndicationTextView", classLoader)
+            if (kitv != null) {
+                runCatching {
+                    XposedBridge.hookAllMethods(kitv, "switchIndication", object : XC_MethodHook() {
+                        override fun beforeHookedMethod(param: MethodHookParam) {
+                            val cs = param.args.firstOrNull { it is CharSequence } as? CharSequence ?: return
+                            handleIndicationText(cs.toString(), param, true)
+                        }
+                    })
+                    faceHooksMatched++
+                }
+            }
+
             // Extra biometric unlock & prompt dialog hooks (works both on lock screen AND inside apps like InstaPay)
             val buc = XposedHelpers.findClassIfExists("com.android.systemui.statusbar.phone.BiometricUnlockController", classLoader)
             if (buc != null) {
@@ -617,6 +664,8 @@ class NowBarModule : IXposedHookLoadPackage {
             collapseDelaySec = prefs.getInt("collapse_delay_sec", 4).coerceIn(2, 12)
             eventHideSec = prefs.getInt("event_hide_sec", 4).coerceIn(2, 10)
             faceIdHideDs = prefs.getInt("faceid_hide_ds", 12).coerceIn(5, 30)
+            hideFaceText = prefs.getBoolean("hide_face_text", false)
+            faceIdHaptics = prefs.getBoolean("faceid_haptics", true)
             lockIconMode = prefs.getInt("lock_icon_mode", 0)
             smartPrivacyEnabled = prefs.getBoolean("smart_privacy", false)
             AxDynamicBarHooks.hideNativeLockIcon = prefs.getBoolean("hide_native_lock", false)
@@ -1129,6 +1178,8 @@ class NowBarModule : IXposedHookLoadPackage {
                         collapseDelaySec = intent.getIntExtra(NowBarActions.EXTRA_COLLAPSE_DELAY_SEC, collapseDelaySec).coerceIn(2, 12)
                         eventHideSec = intent.getIntExtra(NowBarActions.EXTRA_EVENT_HIDE_SEC, eventHideSec).coerceIn(2, 10)
                         faceIdHideDs = intent.getIntExtra(NowBarActions.EXTRA_FACEID_HIDE_DS, faceIdHideDs).coerceIn(5, 30)
+                        hideFaceText = intent.getBooleanExtra(NowBarActions.EXTRA_HIDE_FACE_TEXT, hideFaceText)
+                        faceIdHaptics = intent.getBooleanExtra(NowBarActions.EXTRA_FACEID_HAPTICS, faceIdHaptics)
                         lockIconMode = intent.getIntExtra(NowBarActions.EXTRA_LOCK_ICON_MODE, lockIconMode).coerceIn(0, 2)
                         smartPrivacyEnabled = intent.getBooleanExtra(NowBarActions.EXTRA_SMART_PRIVACY, smartPrivacyEnabled)
                         AxDynamicBarHooks.hideNativeLockIcon = intent.getBooleanExtra(NowBarActions.EXTRA_HIDE_NATIVE_LOCK, AxDynamicBarHooks.hideNativeLockIcon)
@@ -1167,6 +1218,8 @@ class NowBarModule : IXposedHookLoadPackage {
                             .putInt("collapse_delay_sec", collapseDelaySec)
                             .putInt("event_hide_sec", eventHideSec)
                             .putInt("faceid_hide_ds", faceIdHideDs)
+                            .putBoolean("hide_face_text", hideFaceText)
+                            .putBoolean("faceid_haptics", faceIdHaptics)
                             .putInt("lock_icon_mode", lockIconMode)
                             .putBoolean("smart_privacy", smartPrivacyEnabled)
                             .putBoolean("hide_native_lock", AxDynamicBarHooks.hideNativeLockIcon)
@@ -1205,6 +1258,7 @@ class NowBarModule : IXposedHookLoadPackage {
                             append("Dozing: $isDozing | DozeAmt: $dozeAmount | DispState: $dispState\n")
                             append("ShadeState: $statusBarState | Expanded: $isCardExpanded\n")
                             append("ShadeOpen: $isShadeExpanded | QsOpen: $isQsExpanded | Hooks: $shadeHooksMatched | FaceHooks: $faceHooksMatched | CanSkip: $canSkipBouncer\n")
+                            append("LastFaceEvent: $lastFaceEvent\n")
                             append("Allowed Apps: ${AxDynamicBarHooks.allowedApps.size}\n")
                             append("Last Error: $lastError")
                         }
@@ -1561,15 +1615,19 @@ class NowBarModule : IXposedHookLoadPackage {
         overlay.visibility = View.VISIBLE
         if (success) {
             wasPrivacyLockedForCam = false
+            lastFaceEvent = "result: SUCCESS"
             icon.setState(FaceIdLockIconView.State.SUCCESS)
             setCameraStatusLabel("تم الفتح")
             triggerCameraRingPulse("#34D17A")
+            if (faceIdHaptics) overlay.performHapticFeedback(android.view.HapticFeedbackConstants.CLOCK_TICK)
             mainHandler.postDelayed(hideCameraOverlayRunnable, faceIdHideDs * 100L)
         } else {
             lastBiometricFailMs = SystemClock.elapsedRealtime()
+            lastFaceEvent = "result: FAILURE"
             icon.setState(FaceIdLockIconView.State.FAILURE)
             setCameraStatusLabel("فشل التعرف")
             triggerCameraRingPulse("#FF5A5F")
+            if (faceIdHaptics) overlay.performHapticFeedback(android.view.HapticFeedbackConstants.LONG_PRESS)
             mainHandler.postDelayed({
                 isShowingBiometricResult = false
                 if (isKeyguardShowing && !isBiometricScanning) {

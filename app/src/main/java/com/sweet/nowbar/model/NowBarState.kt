@@ -154,4 +154,6 @@ object NowBarActions {
     const val EXTRA_COLLAPSE_DELAY_SEC = "collapse_delay_sec"
     const val EXTRA_EVENT_HIDE_SEC = "event_hide_sec"
     const val EXTRA_FACEID_HIDE_DS = "faceid_hide_ds"
+    const val EXTRA_HIDE_FACE_TEXT = "hide_face_text"
+    const val EXTRA_FACEID_HAPTICS = "faceid_haptics"
 }
