@@ -54,6 +54,7 @@ class NowBarModule : IXposedHookLoadPackage {
     private var isShowingBiometricResult = false
     private var lastBiometricFailMs = 0L
     private var isBiometricDialogVisible = false
+    private var biometricDialogFailed = false
     private var canSkipBouncer = false
     private var keyguardStateControllerRef: Any? = null
     private var collapseDelaySec = 4
@@ -648,6 +649,7 @@ class NowBarModule : IXposedHookLoadPackage {
                     XposedBridge.hookAllMethods(authCtrl, "showAuthenticationDialog", object : XC_MethodHook() {
                         override fun afterHookedMethod(param: MethodHookParam) {
                             isBiometricDialogVisible = true
+                            biometricDialogFailed = false
                             mainHandler.post {
                                 pillView?.removeCard("sys_cam")
                                 onFaceUnlockScanning()
@@ -656,6 +658,7 @@ class NowBarModule : IXposedHookLoadPackage {
                     })
                     XposedBridge.hookAllMethods(authCtrl, "onBiometricAuthenticated", object : XC_MethodHook() {
                         override fun afterHookedMethod(param: MethodHookParam) {
+                            biometricDialogFailed = false
                             mainHandler.post { onFaceUnlockResult(success = true) }
                         }
                     })
@@ -663,8 +666,12 @@ class NowBarModule : IXposedHookLoadPackage {
                         XposedBridge.hookAllMethods(authCtrl, m, object : XC_MethodHook() {
                             override fun afterHookedMethod(param: MethodHookParam) {
                                 mainHandler.post {
-                                    if (m == "onBiometricError") onFaceUnlockResult(success = false)
-                                    else onFaceUnlockScanning()
+                                    if (m == "onBiometricError") {
+                                        biometricDialogFailed = true
+                                        onFaceUnlockResult(success = false)
+                                    } else if (!biometricDialogFailed) {
+                                        onFaceUnlockScanning()
+                                    }
                                 }
                             }
                         })
@@ -672,6 +679,7 @@ class NowBarModule : IXposedHookLoadPackage {
                     XposedBridge.hookAllMethods(authCtrl, "hideAuthenticationDialog", object : XC_MethodHook() {
                         override fun afterHookedMethod(param: MethodHookParam) {
                             isBiometricDialogVisible = false
+                            biometricDialogFailed = false
                             mainHandler.post { onFaceUnlockStopped() }
                         }
                     })
@@ -690,7 +698,7 @@ class NowBarModule : IXposedHookLoadPackage {
                                 lastFaceEvent = "app: dialog_show"
                                 mainHandler.post {
                                     pillView?.removeCard("sys_cam")
-                                    onFaceUnlockScanning()
+                                    if (!biometricDialogFailed) onFaceUnlockScanning()
                                 }
                             }
                         })
@@ -699,6 +707,7 @@ class NowBarModule : IXposedHookLoadPackage {
                         XposedBridge.hookAllMethods(acv, m, object : XC_MethodHook() {
                             override fun afterHookedMethod(param: MethodHookParam) {
                                 isBiometricDialogVisible = false
+                                biometricDialogFailed = false
                                 mainHandler.post { onFaceUnlockStopped() }
                             }
                         })
@@ -712,6 +721,7 @@ class NowBarModule : IXposedHookLoadPackage {
                 runCatching {
                     XposedBridge.hookAllMethods(abv, "onAuthenticationSucceeded", object : XC_MethodHook() {
                         override fun afterHookedMethod(param: MethodHookParam) {
+                            biometricDialogFailed = false
                             lastFaceEvent = "app: auth_success"
                             mainHandler.post { onFaceUnlockResult(success = true) }
                         }
@@ -719,6 +729,7 @@ class NowBarModule : IXposedHookLoadPackage {
                     for (m in listOf("onAuthenticationFailed", "onError")) {
                         XposedBridge.hookAllMethods(abv, m, object : XC_MethodHook() {
                             override fun afterHookedMethod(param: MethodHookParam) {
+                                biometricDialogFailed = true
                                 lastFaceEvent = "app: auth_fail"
                                 mainHandler.post { onFaceUnlockResult(success = false) }
                             }
@@ -727,7 +738,32 @@ class NowBarModule : IXposedHookLoadPackage {
                     XposedBridge.hookAllMethods(abv, "onHelp", object : XC_MethodHook() {
                         override fun afterHookedMethod(param: MethodHookParam) {
                             mainHandler.post {
-                                if (isBiometricDialogVisible) onFaceUnlockScanning()
+                                if (isBiometricDialogVisible && !biometricDialogFailed) onFaceUnlockScanning()
+                            }
+                        }
+                    })
+                    XposedBridge.hookAllMethods(abv, "updateState", object : XC_MethodHook() {
+                        override fun afterHookedMethod(param: MethodHookParam) {
+                            val newState = param.args.firstOrNull() as? Int ?: return
+                            mainHandler.post {
+                                when (newState) {
+                                    2 -> { // STATE_AUTHENTICATING
+                                        biometricDialogFailed = false
+                                        onFaceUnlockScanning()
+                                    }
+                                    4 -> { // STATE_ERROR
+                                        biometricDialogFailed = true
+                                        onFaceUnlockResult(success = false)
+                                    }
+                                    6 -> { // STATE_AUTHENTICATED
+                                        biometricDialogFailed = false
+                                        onFaceUnlockResult(success = true)
+                                    }
+                                    0, 5 -> { // STATE_IDLE / STATE_PENDING_CONFIRMATION
+                                        biometricDialogFailed = false
+                                        onFaceUnlockStopped()
+                                    }
+                                }
                             }
                         }
                     })
@@ -738,30 +774,50 @@ class NowBarModule : IXposedHookLoadPackage {
             val pvm = XposedHelpers.findClassIfExists("com.android.systemui.biometrics.ui.viewmodel.PromptViewModel", classLoader)
             if (pvm != null) {
                 runCatching {
-                    for (m in listOf("showAuthenticating", "showHelp")) {
-                        XposedBridge.hookAllMethods(pvm, m, object : XC_MethodHook() {
-                            override fun afterHookedMethod(param: MethodHookParam) {
-                                isBiometricDialogVisible = true
-                                lastFaceEvent = "pvm: scan"
-                                mainHandler.post {
-                                    pillView?.removeCard("sys_cam")
-                                    onFaceUnlockScanning()
-                                }
+                    XposedBridge.hookAllMethods(pvm, "showAuthenticating", object : XC_MethodHook() {
+                        override fun afterHookedMethod(param: MethodHookParam) {
+                            isBiometricDialogVisible = true
+                            biometricDialogFailed = false
+                            lastFaceEvent = "pvm: scan"
+                            mainHandler.post {
+                                pillView?.removeCard("sys_cam")
+                                onFaceUnlockScanning()
                             }
-                        })
-                    }
+                        }
+                    })
+                    XposedBridge.hookAllMethods(pvm, "showHelp", object : XC_MethodHook() {
+                        override fun afterHookedMethod(param: MethodHookParam) {
+                            isBiometricDialogVisible = true
+                            mainHandler.post {
+                                if (!biometricDialogFailed) onFaceUnlockScanning()
+                            }
+                        }
+                    })
                     XposedBridge.hookAllMethods(pvm, "showAuthenticated", object : XC_MethodHook() {
                         override fun afterHookedMethod(param: MethodHookParam) {
+                            biometricDialogFailed = false
                             lastFaceEvent = "pvm: success"
                             mainHandler.post { onFaceUnlockResult(success = true) }
                         }
                     })
-                    XposedBridge.hookAllMethods(pvm, "showTemporaryError", object : XC_MethodHook() {
-                        override fun afterHookedMethod(param: MethodHookParam) {
-                            lastFaceEvent = "pvm: fail"
-                            mainHandler.post { onFaceUnlockResult(success = false) }
-                        }
-                    })
+                    for (m in listOf("showTemporaryError", "showError")) {
+                        XposedBridge.hookAllMethods(pvm, m, object : XC_MethodHook() {
+                            override fun afterHookedMethod(param: MethodHookParam) {
+                                biometricDialogFailed = true
+                                lastFaceEvent = "pvm: fail"
+                                mainHandler.post { onFaceUnlockResult(success = false) }
+                            }
+                        })
+                    }
+                    for (m in listOf("onSwitchToCredential", "hidePrompt")) {
+                        XposedBridge.hookAllMethods(pvm, m, object : XC_MethodHook() {
+                            override fun afterHookedMethod(param: MethodHookParam) {
+                                isBiometricDialogVisible = false
+                                biometricDialogFailed = false
+                                mainHandler.post { onFaceUnlockStopped() }
+                            }
+                        })
+                    }
                     faceHooksMatched++
                 }
             }
@@ -1747,6 +1803,7 @@ class NowBarModule : IXposedHookLoadPackage {
         if (!isKeyguardShowing && !isBiometricDialogVisible) return
         if (isBouncerShowing) return
         if (isShowingBiometricResult) return
+        if (biometricDialogFailed && isBiometricDialogVisible) return
         if (SystemClock.elapsedRealtime() - lastBiometricFailMs < 500L) return
         isBiometricScanning = true
         mainHandler.removeCallbacks(hideCameraOverlayRunnable)
