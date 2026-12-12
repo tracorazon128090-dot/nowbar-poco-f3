@@ -51,6 +51,8 @@ class NowBarModule : IXposedHookLoadPackage {
     private var faceIdShowLabel = true
     private var faceHooksMatched = 0
     private var isBiometricScanning = false
+    private var isShowingBiometricResult = false
+    private var isBiometricDialogVisible = false
     private var canSkipBouncer = false
     private var keyguardStateControllerRef: Any? = null
     private var collapseDelaySec = 4
@@ -120,12 +122,19 @@ class NowBarModule : IXposedHookLoadPackage {
         override fun run() {
             val ctx = systemContext ?: return
             val view = pillView ?: return
-            if (isKeyguardShowing && hideLockContent && isDisplayInteractiveAndOn(ctx)) {
+            if (isKeyguardShowing && isDisplayInteractiveAndOn(ctx)) {
                 val km = ctx.getSystemService(Context.KEYGUARD_SERVICE) as? KeyguardManager
-                val locked = km?.isDeviceLocked ?: false
-                view.setPrivacyLocked(locked)
+                val kscCanDismiss = keyguardStateControllerRef?.let { ref ->
+                    runCatching { XposedHelpers.callMethod(ref, "canDismissLockScreen") as? Boolean }.getOrNull()
+                } ?: false
+                if (kscCanDismiss && !canSkipBouncer) {
+                    canSkipBouncer = true
+                    onFaceUnlockResult(success = true)
+                }
+                val locked = (km?.isDeviceLocked ?: false) && !canSkipBouncer
+                view.setPrivacyLocked(hideLockContent && locked)
                 if (locked) {
-                    mainHandler.postDelayed(this, 800L)
+                    mainHandler.postDelayed(this, 450L)
                 }
             }
         }
@@ -503,6 +512,35 @@ class NowBarModule : IXposedHookLoadPackage {
                     }
                 }
                 XposedBridge.log("NowBar: Hooked KeyguardUpdateMonitor face callbacks ($faceHooksMatched)")
+            }
+
+            // Extra biometric unlock & prompt dialog hooks (prevents camera dot on InstaPay/bank prompts)
+            val buc = XposedHelpers.findClassIfExists("com.android.systemui.statusbar.phone.BiometricUnlockController", classLoader)
+            if (buc != null) {
+                runCatching {
+                    XposedBridge.hookAllMethods(buc, "startWakeAndUnlock", object : XC_MethodHook() {
+                        override fun afterHookedMethod(param: MethodHookParam) {
+                            mainHandler.post { onFaceUnlockResult(success = true) }
+                        }
+                    })
+                }
+            }
+
+            val authCtrl = XposedHelpers.findClassIfExists("com.android.systemui.biometrics.AuthController", classLoader)
+            if (authCtrl != null) {
+                runCatching {
+                    XposedBridge.hookAllMethods(authCtrl, "showAuthenticationDialog", object : XC_MethodHook() {
+                        override fun afterHookedMethod(param: MethodHookParam) {
+                            isBiometricDialogVisible = true
+                            mainHandler.post { pillView?.removeCard("sys_cam") }
+                        }
+                    })
+                    XposedBridge.hookAllMethods(authCtrl, "hideAuthenticationDialog", object : XC_MethodHook() {
+                        override fun afterHookedMethod(param: MethodHookParam) {
+                            isBiometricDialogVisible = false
+                        }
+                    })
+                }
             }
         } catch (t: Throwable) {
             XposedBridge.log("NowBar: hookKeyguardState warning: ${t.message}")
@@ -1187,7 +1225,7 @@ class NowBarModule : IXposedHookLoadPackage {
         runCatching {
             cm.registerAvailabilityCallback(object : CameraManager.AvailabilityCallback() {
                 override fun onCameraUnavailable(cameraId: String) {
-                    if (systemEvents && showCameraEvent && !isKeyguardShowing && !isBiometricScanning && isDisplayInteractiveAndOn(context)) {
+                    if (systemEvents && showCameraEvent && !isKeyguardShowing && !isBiometricScanning && !isBiometricDialogVisible && isDisplayInteractiveAndOn(context)) {
                         mainHandler.post {
                             showTransientSystemEvent("cam", "الكاميرا نشطة", "", "cam")
                         }
@@ -1432,6 +1470,7 @@ class NowBarModule : IXposedHookLoadPackage {
     }
 
     private val hideCameraOverlayRunnable = Runnable {
+        isShowingBiometricResult = false
         setCameraStatusLabel(null)
         cameraLockOverlay?.visibility = View.GONE
     }
@@ -1440,6 +1479,7 @@ class NowBarModule : IXposedHookLoadPackage {
         val overlay = cameraLockOverlay ?: return
         val icon = cameraLockIcon ?: return
         if (!moduleEnabled || (lockIconMode != 0 && lockIconMode != 2)) return
+        if (isShowingBiometricResult) return
         isBiometricScanning = true
         mainHandler.removeCallbacks(hideCameraOverlayRunnable)
         mainHandler.removeCallbacks(faceScanTimeoutRunnable)
@@ -1454,6 +1494,7 @@ class NowBarModule : IXposedHookLoadPackage {
         val icon = cameraLockIcon ?: return
         if (!moduleEnabled || (lockIconMode != 0 && lockIconMode != 2)) return
         isBiometricScanning = false
+        isShowingBiometricResult = true
         mainHandler.removeCallbacks(hideCameraOverlayRunnable)
         mainHandler.removeCallbacks(faceScanTimeoutRunnable)
         overlay.visibility = View.VISIBLE
@@ -1468,6 +1509,7 @@ class NowBarModule : IXposedHookLoadPackage {
             setCameraStatusLabel("فشل التعرف")
             triggerCameraRingPulse("#FF5A5F")
             mainHandler.postDelayed({
+                isShowingBiometricResult = false
                 if (isKeyguardShowing && !isBiometricScanning) {
                     setCameraStatusLabel(null)
                     icon.setState(FaceIdLockIconView.State.LOCKED)
@@ -1485,10 +1527,14 @@ class NowBarModule : IXposedHookLoadPackage {
         val showAtCamera = lockIconMode == 0 || lockIconMode == 2
         if (!showAtCamera || !moduleEnabled) {
             wasPrivacyLockedForCam = privacyLocked
+            isShowingBiometricResult = false
             setCameraStatusLabel(null)
             overlay.visibility = View.GONE
             return
         }
+        // Critical fix: NEVER let polling overwrite an active SCANNING/SUCCESS/FAILURE animation
+        if (isBiometricScanning || isShowingBiometricResult) return
+
         mainHandler.removeCallbacks(hideCameraOverlayRunnable)
         if (privacyLocked && screenAwake && (isKeyguardShowing || isBouncerShowing)) {
             wasPrivacyLockedForCam = true
@@ -1496,12 +1542,7 @@ class NowBarModule : IXposedHookLoadPackage {
             overlay.visibility = View.VISIBLE
             icon.setState(if (isBouncerShowing) FaceIdLockIconView.State.SCANNING else FaceIdLockIconView.State.LOCKED)
         } else if (wasPrivacyLockedForCam && !privacyLocked && screenAwake) {
-            wasPrivacyLockedForCam = false
-            overlay.visibility = View.VISIBLE
-            icon.setState(FaceIdLockIconView.State.SUCCESS)
-            setCameraStatusLabel("تم الفتح")
-            triggerCameraRingPulse("#34D17A")
-            mainHandler.postDelayed(hideCameraOverlayRunnable, faceIdHideDs * 100L)
+            onFaceUnlockResult(success = true)
         } else if (!privacyLocked) {
             setCameraStatusLabel(null)
             overlay.visibility = View.GONE

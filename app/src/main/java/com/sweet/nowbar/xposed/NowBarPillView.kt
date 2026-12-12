@@ -1004,9 +1004,10 @@ class NowBarPillView(context: Context) : FrameLayout(context) {
             compactTitle.maxWidth = dp(168)
             compactSub.maxWidth = dp(168)
         }
-        stackPeek.visibility = if (!isExpanded && !isSlimMini && cards.size > 1) View.VISIBLE else View.GONE
-        dotsIndicator.text = if (cards.size > 1) "${currentIndex + 1}/${cards.size}" else ""
-        dotsIndicator.visibility = if (cards.size > 1 && !isSlimMini) View.VISIBLE else View.GONE
+        val isSysEventTop = card is NowBarCard.SystemEvent
+        stackPeek.visibility = if (!isExpanded && !isSlimMini && !isSysEventTop && cards.size > 1) View.VISIBLE else View.GONE
+        dotsIndicator.text = if (!isSysEventTop && cards.size > 1) "${currentIndex + 1}/${cards.size}" else ""
+        dotsIndicator.visibility = if (!isSysEventTop && cards.size > 1 && !isSlimMini) View.VISIBLE else View.GONE
 
         autoCollapseHandler.removeCallbacks(callTickRunnable)
         if (card !is NowBarCard.LiveApp && !unlockAnimActive) {
@@ -1602,6 +1603,12 @@ class NowBarPillView(context: Context) : FrameLayout(context) {
             }
             clipToOutline = true
         }
+    }
+
+    override fun onDetachedFromWindow() {
+        autoCollapseHandler.removeCallbacksAndMessages(null)
+        waveformView.setPlaying(false)
+        super.onDetachedFromWindow()
     }
 
     private fun formatMs(ms: Long): String {
