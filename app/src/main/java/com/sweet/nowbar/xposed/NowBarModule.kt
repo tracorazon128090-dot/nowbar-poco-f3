@@ -50,6 +50,7 @@ class NowBarModule : IXposedHookLoadPackage {
     private var faceIdOffsetY = 38
     private var faceIdShowLabel = true
     private var faceHooksMatched = 0
+    private val matchedHookTags = LinkedHashSet<String>()
     private var isBiometricScanning = false
     private var isShowingBiometricResult = false
     private var lastBiometricFailMs = 0L
@@ -567,62 +568,17 @@ class NowBarModule : IXposedHookLoadPackage {
                     })
                     faceHooksMatched++
                 }
-                for (m in listOf("handleFaceAcquired", "onBiometricAcquired", "handleFaceAuthenticated")) {
-                    runCatching {
-                        XposedBridge.hookAllMethods(kum, m, object : XC_MethodHook() {
-                            override fun afterHookedMethod(param: MethodHookParam) {
-                                mainHandler.post {
-                                    if (m == "handleFaceAuthenticated") {
-                                        onFaceUnlockResult(success = true)
-                                    } else {
-                                        onFaceUnlockScanning()
-                                    }
-                                }
-                            }
-                        })
-                        faceHooksMatched++
-                    }
+                runCatching {
+                    XposedBridge.hookAllMethods(kum, "onTrustChanged", object : XC_MethodHook() {
+                        override fun afterHookedMethod(param: MethodHookParam) {
+                            mainHandler.post { updateVisibility() }
+                        }
+                    })
+                    faceHooksMatched++
+                    matchedHookTags.add("KUM:Trust")
                 }
-                for (m in listOf("handleBiometricAuthenticated", "onBiometricAuthenticated")) {
-                    runCatching {
-                        XposedBridge.hookAllMethods(kum, m, object : XC_MethodHook() {
-                            override fun afterHookedMethod(param: MethodHookParam) {
-                                mainHandler.post { onFaceUnlockResult(success = true) }
-                            }
-                        })
-                        faceHooksMatched++
-                    }
-                }
-                for (m in listOf("handleFaceAuthFailed", "handleBiometricAuthFailed", "handleFaceError", "onBiometricAuthFailed", "onBiometricError")) {
-                    runCatching {
-                        XposedBridge.hookAllMethods(kum, m, object : XC_MethodHook() {
-                            override fun afterHookedMethod(param: MethodHookParam) {
-                                mainHandler.post { onFaceUnlockResult(success = false) }
-                            }
-                        })
-                        faceHooksMatched++
-                    }
-                }
-                for (m in listOf("setFaceRunningState", "handleFaceRunningStateChanged")) {
-                    runCatching {
-                        XposedBridge.hookAllMethods(kum, m, object : XC_MethodHook() {
-                            override fun afterHookedMethod(param: MethodHookParam) {
-                                val arg = param.args.firstOrNull()
-                                val running = when (arg) {
-                                    is Boolean -> arg
-                                    is Int -> arg != 0
-                                    else -> false
-                                }
-                                mainHandler.post {
-                                    if (running) onFaceUnlockScanning()
-                                    else onFaceUnlockStopped()
-                                }
-                            }
-                        })
-                        faceHooksMatched++
-                    }
-                }
-                XposedBridge.log("NowBar: Hooked KeyguardUpdateMonitor face callbacks ($faceHooksMatched)")
+                matchedHookTags.add("KUM")
+                XposedBridge.log("NowBar: Hooked KeyguardUpdateMonitor Android 17 callbacks ($faceHooksMatched)")
             }
 
             // Direct sync to KeyguardIndicationController / KeyguardIndicationTextView ("Recognizing face..." / "not recognized")
@@ -761,61 +717,6 @@ class NowBarModule : IXposedHookLoadPackage {
                             biometricDialogFailed = false
                             lastFaceEvent = "app: cred_success"
                             mainHandler.post { onFaceUnlockResult(success = true) }
-                        }
-                    })
-                    faceHooksMatched++
-                }
-            }
-
-            val abv = XposedHelpers.findClassIfExists("com.android.systemui.biometrics.AuthBiometricView", classLoader)
-            if (abv != null) {
-                runCatching {
-                    XposedBridge.hookAllMethods(abv, "onAuthenticationSucceeded", object : XC_MethodHook() {
-                        override fun afterHookedMethod(param: MethodHookParam) {
-                            biometricDialogFailed = false
-                            lastFaceEvent = "app: auth_success"
-                            mainHandler.post { onFaceUnlockResult(success = true) }
-                        }
-                    })
-                    for (m in listOf("onAuthenticationFailed", "onError")) {
-                        XposedBridge.hookAllMethods(abv, m, object : XC_MethodHook() {
-                            override fun afterHookedMethod(param: MethodHookParam) {
-                                biometricDialogFailed = true
-                                lastFaceEvent = "app: auth_fail"
-                                mainHandler.post { onFaceUnlockResult(success = false) }
-                            }
-                        })
-                    }
-                    XposedBridge.hookAllMethods(abv, "onHelp", object : XC_MethodHook() {
-                        override fun afterHookedMethod(param: MethodHookParam) {
-                            mainHandler.post {
-                                if (isBiometricDialogVisible && !biometricDialogFailed) onFaceUnlockScanning()
-                            }
-                        }
-                    })
-                    XposedBridge.hookAllMethods(abv, "updateState", object : XC_MethodHook() {
-                        override fun afterHookedMethod(param: MethodHookParam) {
-                            val newState = param.args.firstOrNull() as? Int ?: return
-                            mainHandler.post {
-                                when (newState) {
-                                    2 -> { // STATE_AUTHENTICATING
-                                        biometricDialogFailed = false
-                                        onFaceUnlockScanning()
-                                    }
-                                    4 -> { // STATE_ERROR
-                                        biometricDialogFailed = true
-                                        onFaceUnlockResult(success = false)
-                                    }
-                                    6 -> { // STATE_AUTHENTICATED
-                                        biometricDialogFailed = false
-                                        onFaceUnlockResult(success = true)
-                                    }
-                                    0, 5 -> { // STATE_IDLE / STATE_PENDING_CONFIRMATION
-                                        biometricDialogFailed = false
-                                        onFaceUnlockStopped()
-                                    }
-                                }
-                            }
                         }
                     })
                     faceHooksMatched++
@@ -1539,6 +1440,7 @@ class NowBarModule : IXposedHookLoadPackage {
                         view.setMiniSizeMode(miniSizeMode)
                         view.setAutoCollapseDelayMs(collapseDelaySec * 1000L)
                         view.setUseMonetAccent(useMonetAccent)
+                        applyCameraOverlayAppearance()
                         syncRomRuntimeState(ctx, view)
                         view.setSmartPrivacy(smartPrivacyEnabled, hideLockApps)
                         view.setAppearancePrefs(edgeRounding, maxWidthPct, maxTextLines, showAsNotch, quickAnim, autoColor)
@@ -1564,6 +1466,7 @@ class NowBarModule : IXposedHookLoadPackage {
                             append("ShadeState: $statusBarState | Expanded: $isCardExpanded\n")
                             append("ShadeOpen: $isShadeExpanded | QsOpen: $isQsExpanded | ShadeWin: $isShadeWinExpanded | Hooks: $shadeHooksMatched | FaceHooks: $faceHooksMatched | CanSkip: $canSkipBouncer\n")
                             append("LastFaceEvent: $lastFaceEvent\n")
+                            append("HookMap: ${matchedHookTags.joinToString(", ").ifBlank { "default" }}\n")
                             append("Allowed Apps: ${AxDynamicBarHooks.allowedApps.size}\n")
                             append("Last Error: $lastError")
                         }
@@ -1757,7 +1660,7 @@ class NowBarModule : IXposedHookLoadPackage {
         val deviceActuallyLocked = (km?.isDeviceLocked ?: false) && !canSkipBouncer
         val privacyLocked = isKeyguardShowing && (hideLockContent || romHidesPrivate) && deviceActuallyLocked
         view.setPrivacyLocked(privacyLocked)
-        updateCameraLockOverlay(isKeyguardShowing && deviceActuallyLocked, displayOn && !isAodScreen)
+        updateCameraLockOverlay(isKeyguardShowing && !isKeyguardOccluded && deviceActuallyLocked, displayOn && !isAodScreen)
         mainHandler.removeCallbacks(lockPrivacyPollRunnable)
         if (privacyLocked && displayOn) {
             mainHandler.postDelayed(lockPrivacyPollRunnable, 800L)
@@ -1771,13 +1674,22 @@ class NowBarModule : IXposedHookLoadPackage {
         }
     }
 
+    private fun resolveFaceIdAccentColor(context: Context): Int {
+        if (useMonetAccent && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+            runCatching {
+                return context.getColor(android.R.color.system_accent1_200)
+            }
+        }
+        return android.graphics.Color.parseColor("#34D17A")
+    }
+
     private fun attachCameraLockOverlay(context: Context, wm: WindowManager) {
         if (cameraLockOverlay != null) return
         val density = context.resources.displayMetrics.density
         val iconView = AppleFaceIdView(context).apply {
             uiScale = (faceIdSizeDp / 24f).coerceIn(0.8f, 1.45f)
             pillColor = android.graphics.Color.BLACK
-            accentColor = android.graphics.Color.parseColor("#34D17A")
+            accentColor = resolveFaceIdAccentColor(context)
             compactSquareMode = false
             showStatusText = faceIdShowLabel
             setState(AppleFaceIdView.State.LOCKED)
@@ -1824,6 +1736,7 @@ class NowBarModule : IXposedHookLoadPackage {
         val wm = windowManager ?: return
         val density = overlay.resources.displayMetrics.density
         icon.uiScale = (faceIdSizeDp / 24f).coerceIn(0.8f, 1.45f)
+        icon.accentColor = resolveFaceIdAccentColor(overlay.context)
         icon.showStatusText = faceIdShowLabel
         lp.y = (faceIdOffsetY * density).toInt()
         runCatching { wm.updateViewLayout(overlay, lp) }
