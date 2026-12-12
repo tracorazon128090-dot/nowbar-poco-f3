@@ -158,4 +158,8 @@ object NowBarActions {
     const val EXTRA_FACEID_HAPTICS = "faceid_haptics"
     const val EXTRA_USE_MONET_ACCENT = "use_monet_accent"
     const val EXTRA_SYNC_ROM_PRIVACY = "sync_rom_privacy"
+    const val EXTRA_SYSTEM_EVENT_SEC = "system_event_sec"
+    const val EXTRA_SYS_BT_EVENTS = "sys_bt_events"
+    const val EXTRA_SYS_RINGER_EVENTS = "sys_ringer_events"
+    const val EXTRA_SYS_BAT_EVENTS = "sys_bat_events"
 }

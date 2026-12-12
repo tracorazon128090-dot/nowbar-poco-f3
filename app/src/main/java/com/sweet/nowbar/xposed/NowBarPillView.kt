@@ -1089,9 +1089,9 @@ class NowBarPillView(context: Context) : FrameLayout(context) {
                 mediaProgressRow.visibility = View.GONE
                 container.background = createPillBackground(isExpanded, Color.parseColor("#FF14161D"))
                 compactTitle.text = card.title
-                compactSub.text = card.subtitle
-                val showSub = !isSlimMini && card.iconType != "cam" && card.subtitle.isNotBlank()
-                compactSub.visibility = if (showSub) View.VISIBLE else View.GONE
+                compactSub.text = ""
+                // Always slim 1-line pill for SystemEvent so it never covers status bar/prayer widgets
+                compactSub.visibility = View.GONE
                 dotsIndicator.setPadding(dp(10), 0, dp(2), 0)
                 expandedInfoText.visibility = View.GONE
                 controlsRow.removeAllViews()
@@ -1412,40 +1412,6 @@ class NowBarPillView(context: Context) : FrameLayout(context) {
                     }
                     controlsRow.addView(otpBtn)
                 }
-                val snoozeChip = createTextChip("كتم 15د") {
-                    closeReplyBox()
-                    context.sendBroadcast(Intent(NowBarActions.ACTION_SNOOZE_APP).apply {
-                        putExtra(NowBarActions.EXTRA_PACKAGE, card.packageName)
-                        putExtra(NowBarActions.EXTRA_SNOOZE_MS, 15 * 60_000L)
-                    })
-                    removeCard(card.id)
-                }
-                snoozeChip.setOnLongClickListener {
-                    closeReplyBox()
-                    context.sendBroadcast(Intent(NowBarActions.ACTION_SNOOZE_APP).apply {
-                        putExtra(NowBarActions.EXTRA_PACKAGE, card.packageName)
-                        putExtra(NowBarActions.EXTRA_SNOOZE_MS, 60 * 60_000L)
-                    })
-                    removeCard(card.id)
-                    true
-                }
-                controlsRow.addView(snoozeChip)
-                val deleteChip = createTextChip("حذف") {
-                    closeReplyBox()
-                    context.sendBroadcast(Intent(NowBarActions.ACTION_DISMISS_LIVE_APP).apply {
-                        putExtra(NowBarActions.EXTRA_NOTIF_KEY, card.notifKey)
-                    })
-                    removeCard(card.id)
-                }
-                deleteChip.setOnLongClickListener {
-                    closeReplyBox()
-                    context.sendBroadcast(Intent(NowBarActions.ACTION_CLEAR_ALL_LIVE))
-                    cards.removeAll { it is NowBarCard.LiveApp }
-                    currentIndex = 0
-                    render()
-                    true
-                }
-                controlsRow.addView(deleteChip)
                 if (cards.size > 1) {
                     controlsRow.addView(createTextChip("›") {
                         closeReplyBox()
@@ -1456,7 +1422,7 @@ class NowBarPillView(context: Context) : FrameLayout(context) {
             }
         }
 
-        if (isSlimMini) {
+        if (isSlimMini || (miniMode && !isExpanded)) {
             compactSub.visibility = View.GONE
         }
         expandedSection.visibility = if (isExpanded) View.VISIBLE else View.GONE

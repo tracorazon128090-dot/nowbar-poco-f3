@@ -474,8 +474,18 @@ class MainActivity : AppCompatActivity() {
         val hideInFgSwitch = makeSwitch("إخفاء داخل التطبيق نفسه (Hide in Foreground)", "hide_in_fg", false)
         val ignoreDndSwitch = makeSwitch("تجاهل في وضع عدم الإزعاج (DND)", "ignore_dnd", false)
         val ignoreNonRemSwitch = makeSwitch("تجاهل الإشعارات الثابتة (عدا المكالمات/الموسيقى)", "ignore_non_removable", false)
-        val systemEventsSwitch = makeSwitch("أحداث النظام (البلوتوث / السماعة / الصامت)", "system_events", true)
+        val systemEventsSwitch = makeSwitch("أحداث النظام (الكل)", "system_events", true)
+        val sysBtEventsSwitch = makeSwitch("البلوتوث والسماعة", "sys_bt_events", true)
+        val sysRingerEventsSwitch = makeSwitch("وضع الصوت والصامت والاهتزاز", "sys_ringer_events", true)
+        val sysBatEventsSwitch = makeSwitch("تنبيه البطارية المنخفضة", "sys_bat_events", true)
         val showCameraEventSwitch = makeSwitch("مؤشر استخدام الكاميرا في الشريط", "show_camera_event", true)
+        val clearAllNowBtn = MaterialButton(this).apply {
+            text = "🧹 مسح كل الكروت الحالية"
+            setOnClickListener {
+                sendBroadcast(Intent(NowBarActions.ACTION_CLEAR_ALL_LIVE))
+                Toast.makeText(this@MainActivity, "تم مسح كل الكروت", Toast.LENGTH_SHORT).show()
+            }
+        }
         val hideFaceTextSwitch = makeSwitch("إخفاء نص Recognizing face الأصلي أسفل الشاشة", "hide_face_text", false)
         val faceIdHapticsSwitch = makeSwitch("اهتزاز خفيف (Haptics) عند نجاح أو فشل Face ID", "faceid_haptics", true)
 
@@ -495,6 +505,7 @@ class MainActivity : AppCompatActivity() {
         tabGeneral.addView(notifStatusView)
         tabGeneral.addView(makeRow(grantNotifBtn, appPickerBtn))
         tabGeneral.addView(makeRow(testBtn, clearTestBtn))
+        tabGeneral.addView(clearAllNowBtn)
 
         tabPosition.addView(makeSection("كبسولة شريط الحالة والأبعاد"))
         tabPosition.addView(statusBarPillSwitch)
@@ -523,10 +534,14 @@ class MainActivity : AppCompatActivity() {
         tabAppearance.addView(ignoreDndSwitch)
         tabAppearance.addView(ignoreNonRemSwitch)
         tabAppearance.addView(systemEventsSwitch)
+        tabAppearance.addView(sysBtEventsSwitch)
+        tabAppearance.addView(sysRingerEventsSwitch)
+        tabAppearance.addView(sysBatEventsSwitch)
         tabAppearance.addView(showCameraEventSwitch)
         tabAppearance.addView(makeSection("تخصيص زمن الاختفاء"))
         makeIntSlider(tabAppearance, "إغلاق الكارت الموسّع بعد", "collapse_delay_sec", 2, 12, 4, "ث")
-        makeIntSlider(tabAppearance, "اختفاء أحداث النظام بعد", "event_hide_sec", 2, 10, 4, "ث")
+        makeIntSlider(tabAppearance, "مدة إشعارات النظام", "system_event_sec", 1, 8, 3, "ث")
+        makeIntSlider(tabAppearance, "اختفاء Smart Peek بعد", "event_hide_sec", 2, 10, 4, "ث")
         makeIntSlider(tabAppearance, "اختفاء Face ID بعد الفتح (×0.1ث)", "faceid_hide_ds", 5, 30, 12, "")
 
         tabDiag.addView(makeSection("التشخيص والتحكم بالنظام"))
@@ -642,6 +657,10 @@ class MainActivity : AppCompatActivity() {
             putExtra(NowBarActions.EXTRA_FACEID_SHOW_LABEL, prefs.getBoolean("faceid_show_label", true))
             putExtra(NowBarActions.EXTRA_MINI_SIZE_MODE, prefs.getInt("mini_size_mode", 1))
             putExtra(NowBarActions.EXTRA_SHOW_CAMERA_EVENT, prefs.getBoolean("show_camera_event", true))
+            putExtra(NowBarActions.EXTRA_SYSTEM_EVENT_SEC, prefs.getInt("system_event_sec", 3))
+            putExtra(NowBarActions.EXTRA_SYS_BT_EVENTS, prefs.getBoolean("sys_bt_events", true))
+            putExtra(NowBarActions.EXTRA_SYS_RINGER_EVENTS, prefs.getBoolean("sys_ringer_events", true))
+            putExtra(NowBarActions.EXTRA_SYS_BAT_EVENTS, prefs.getBoolean("sys_bat_events", true))
             putExtra(NowBarActions.EXTRA_COLLAPSE_DELAY_SEC, prefs.getInt("collapse_delay_sec", 4))
             putExtra(NowBarActions.EXTRA_EVENT_HIDE_SEC, prefs.getInt("event_hide_sec", 4))
             putExtra(NowBarActions.EXTRA_FACEID_HIDE_DS, prefs.getInt("faceid_hide_ds", 12))

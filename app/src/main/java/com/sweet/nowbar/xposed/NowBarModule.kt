@@ -76,6 +76,7 @@ class NowBarModule : IXposedHookLoadPackage {
     private var isBouncerShowing = false
     private var isShadeExpanded = false
     private var isQsExpanded = false
+    private var isShadeWinExpanded = false
     private var shadeHooksMatched = 0
     private var temporarilyHidden = false
     private var smartPeekUntilMs = 0L
@@ -97,6 +98,11 @@ class NowBarModule : IXposedHookLoadPackage {
     private var hideInFg = false
     private var systemEvents = true
     private var showCameraEvent = true
+    private var sysBtEvents = true
+    private var sysRingerEvents = true
+    private var sysBatEvents = true
+    private var systemEventSec = 3
+    private var lastRingerEventMs = 0L
     private var hideLockApps: Set<String> = emptySet()
     private var lastRingerMode = -1
     private var lastUserActivityMs = 0L
@@ -446,6 +452,75 @@ class NowBarModule : IXposedHookLoadPackage {
                 }
             }
 
+            // Extra Shade / QS window-level hooks for Android 15/16 / Infinity X
+            val nswci = XposedHelpers.findClassIfExists(
+                "com.android.systemui.shade.NotificationShadeWindowControllerImpl",
+                classLoader
+            )
+            if (nswci != null) {
+                runCatching {
+                    XposedBridge.hookAllMethods(nswci, "setPanelVisible", object : XC_MethodHook() {
+                        override fun afterHookedMethod(param: MethodHookParam) {
+                            val vis = param.args.firstOrNull() as? Boolean ?: return
+                            if (isShadeWinExpanded != vis) {
+                                isShadeWinExpanded = vis
+                                mainHandler.post { updateVisibility() }
+                            }
+                        }
+                    })
+                    XposedBridge.hookAllMethods(nswci, "setQsExpanded", object : XC_MethodHook() {
+                        override fun afterHookedMethod(param: MethodHookParam) {
+                            val exp = param.args.firstOrNull() as? Boolean ?: return
+                            if (isQsExpanded != exp) {
+                                isQsExpanded = exp
+                                mainHandler.post { updateVisibility() }
+                            }
+                        }
+                    })
+                    XposedBridge.hookAllMethods(nswci, "apply", object : XC_MethodHook() {
+                        override fun afterHookedMethod(param: MethodHookParam) {
+                            val st = param.args.firstOrNull() ?: return
+                            val panelExp = runCatching { XposedHelpers.getBooleanField(st, "panelExpanded") }.getOrDefault(false)
+                            val qsExp = runCatching { XposedHelpers.getBooleanField(st, "qsExpanded") }.getOrDefault(false)
+                            val newVal = panelExp || qsExp
+                            if (isShadeWinExpanded != newVal) {
+                                isShadeWinExpanded = newVal
+                                mainHandler.post { updateVisibility() }
+                            }
+                        }
+                    })
+                    shadeHooksMatched++
+                }
+            }
+
+            val sci = XposedHelpers.findClassIfExists(
+                "com.android.systemui.shade.ShadeControllerImpl",
+                classLoader
+            )
+            if (sci != null) {
+                runCatching {
+                    XposedBridge.hookAllMethods(sci, "makeExpandedVisible", object : XC_MethodHook() {
+                        override fun afterHookedMethod(param: MethodHookParam) {
+                            if (!isShadeWinExpanded) {
+                                isShadeWinExpanded = true
+                                mainHandler.post { updateVisibility() }
+                            }
+                        }
+                    })
+                    XposedBridge.hookAllMethods(sci, "makeExpandedInvisible", object : XC_MethodHook() {
+                        override fun afterHookedMethod(param: MethodHookParam) {
+                            if (isShadeWinExpanded || isShadeExpanded || isQsExpanded) {
+                                isShadeWinExpanded = false
+                                isShadeExpanded = false
+                                isQsExpanded = false
+                                mainHandler.post { updateVisibility() }
+                            }
+                        }
+                    })
+                    shadeHooksMatched++
+                }
+            }
+
             // Real Face Unlock / Biometric hooks on KeyguardUpdateMonitor
             val kum = XposedHelpers.findClassIfExists("com.android.keyguard.KeyguardUpdateMonitor", classLoader)
             if (kum != null) {
@@ -564,23 +639,6 @@ class NowBarModule : IXposedHookLoadPackage {
                             mainHandler.post { onFaceUnlockResult(success = true) }
                         }
                     })
-                }
-            }
-
-            if (kum != null) {
-                for (m in listOf("handleBiometricHelp", "onBiometricHelp", "updateFaceListeningState")) {
-                    runCatching {
-                        XposedBridge.hookAllMethods(kum, m, object : XC_MethodHook() {
-                            override fun afterHookedMethod(param: MethodHookParam) {
-                                mainHandler.post {
-                                    if (isKeyguardShowing && !isShowingBiometricResult) {
-                                        onFaceUnlockScanning()
-                                    }
-                                }
-                            }
-                        })
-                        faceHooksMatched++
-                    }
                 }
             }
 
@@ -734,6 +792,10 @@ class NowBarModule : IXposedHookLoadPackage {
             hideInFg = prefs.getBoolean("hide_in_fg", false)
             systemEvents = prefs.getBoolean("system_events", true)
             showCameraEvent = prefs.getBoolean("show_camera_event", true)
+            sysBtEvents = prefs.getBoolean("sys_bt_events", true)
+            sysRingerEvents = prefs.getBoolean("sys_ringer_events", true)
+            sysBatEvents = prefs.getBoolean("sys_bat_events", true)
+            systemEventSec = prefs.getInt("system_event_sec", 3).coerceIn(1, 8)
             collapseDelaySec = prefs.getInt("collapse_delay_sec", 4).coerceIn(2, 12)
             eventHideSec = prefs.getInt("event_hide_sec", 4).coerceIn(2, 10)
             faceIdHideDs = prefs.getInt("faceid_hide_ds", 12).coerceIn(5, 30)
@@ -982,6 +1044,7 @@ class NowBarModule : IXposedHookLoadPackage {
                         if (intent.action == Intent.ACTION_SCREEN_ON || intent.action == Intent.ACTION_SCREEN_OFF) {
                             isShadeExpanded = false
                             isQsExpanded = false
+                            isShadeWinExpanded = false
                         }
                         if (intent.action == Intent.ACTION_SCREEN_ON) {
                             temporarilyHidden = false
@@ -996,31 +1059,34 @@ class NowBarModule : IXposedHookLoadPackage {
                     }
 
                     AudioManager.RINGER_MODE_CHANGED_ACTION -> {
-                        if (!systemEvents) return
+                        if (!systemEvents || !sysRingerEvents) return
                         val mode = intent.getIntExtra(AudioManager.EXTRA_RINGER_MODE, -1)
                         if (lastRingerMode == -1) {
                             lastRingerMode = mode
                             return
                         }
                         if (mode == lastRingerMode) return
+                        val nowUp = SystemClock.elapsedRealtime()
+                        if (nowUp - lastRingerEventMs < 800L) return
+                        lastRingerEventMs = nowUp
                         lastRingerMode = mode
                         val label = when (mode) {
                             AudioManager.RINGER_MODE_SILENT -> "وضع الصامت"
                             AudioManager.RINGER_MODE_VIBRATE -> "وضع الاهتزاز"
                             else -> "وضع الرنين"
                         }
-                        showTransientSystemEvent("ringer", label, "تم تغيير وضع الصوت", "ringer")
+                        showTransientSystemEvent("ringer", label, "", "ringer")
                     }
 
                     Intent.ACTION_HEADSET_PLUG -> {
-                        if (!systemEvents) return
+                        if (!systemEvents || !sysBtEvents) return
                         if (intent.getIntExtra("state", 0) == 1) {
-                            showTransientSystemEvent("headset", "سماعة متصلة", "جاهزة للصوت", "bt")
+                            showTransientSystemEvent("headset", "سماعة متصلة", "", "bt")
                         }
                     }
 
                     BluetoothDevice.ACTION_ACL_CONNECTED -> {
-                        if (!systemEvents) return
+                        if (!systemEvents || !sysBtEvents) return
                         val dev = runCatching {
                             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
                                 intent.getParcelableExtra(BluetoothDevice.EXTRA_DEVICE, BluetoothDevice::class.java)
@@ -1030,11 +1096,11 @@ class NowBarModule : IXposedHookLoadPackage {
                             }
                         }.getOrNull()
                         val name = runCatching { dev?.name }.getOrNull().orEmpty().ifBlank { "Bluetooth" }
-                        showTransientSystemEvent("bt", name, "تم الاتصال", "bt")
+                        showTransientSystemEvent("bt", "$name متصل", "", "bt")
                     }
 
                     BluetoothDevice.ACTION_ACL_DISCONNECTED -> {
-                        if (!systemEvents) return
+                        if (!systemEvents || !sysBtEvents) return
                         val dev = runCatching {
                             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
                                 intent.getParcelableExtra(BluetoothDevice.EXTRA_DEVICE, BluetoothDevice::class.java)
@@ -1044,12 +1110,12 @@ class NowBarModule : IXposedHookLoadPackage {
                             }
                         }.getOrNull()
                         val name = runCatching { dev?.name }.getOrNull().orEmpty().ifBlank { "Bluetooth" }
-                        showTransientSystemEvent("bt", name, "تم الفصل", "bt")
+                        showTransientSystemEvent("bt", "$name فصل", "", "bt")
                     }
 
                     Intent.ACTION_BATTERY_LOW -> {
-                        if (!systemEvents) return
-                        showTransientSystemEvent("batlow", "بطارية منخفضة", "يفضل توصيل الشاحن", "ringer")
+                        if (!systemEvents || !sysBatEvents) return
+                        showTransientSystemEvent("batlow", "بطارية منخفضة", "", "ringer")
                     }
 
                     Intent.ACTION_BATTERY_CHANGED -> {
@@ -1258,6 +1324,10 @@ class NowBarModule : IXposedHookLoadPackage {
                         hideInFg = intent.getBooleanExtra(NowBarActions.EXTRA_HIDE_IN_FG, hideInFg)
                         systemEvents = intent.getBooleanExtra(NowBarActions.EXTRA_SYSTEM_EVENTS, systemEvents)
                         showCameraEvent = intent.getBooleanExtra(NowBarActions.EXTRA_SHOW_CAMERA_EVENT, showCameraEvent)
+                        sysBtEvents = intent.getBooleanExtra(NowBarActions.EXTRA_SYS_BT_EVENTS, sysBtEvents)
+                        sysRingerEvents = intent.getBooleanExtra(NowBarActions.EXTRA_SYS_RINGER_EVENTS, sysRingerEvents)
+                        sysBatEvents = intent.getBooleanExtra(NowBarActions.EXTRA_SYS_BAT_EVENTS, sysBatEvents)
+                        systemEventSec = intent.getIntExtra(NowBarActions.EXTRA_SYSTEM_EVENT_SEC, systemEventSec).coerceIn(1, 8)
                         collapseDelaySec = intent.getIntExtra(NowBarActions.EXTRA_COLLAPSE_DELAY_SEC, collapseDelaySec).coerceIn(2, 12)
                         eventHideSec = intent.getIntExtra(NowBarActions.EXTRA_EVENT_HIDE_SEC, eventHideSec).coerceIn(2, 10)
                         faceIdHideDs = intent.getIntExtra(NowBarActions.EXTRA_FACEID_HIDE_DS, faceIdHideDs).coerceIn(5, 30)
@@ -1300,6 +1370,10 @@ class NowBarModule : IXposedHookLoadPackage {
                             .putBoolean("hide_in_fg", hideInFg)
                             .putBoolean("system_events", systemEvents)
                             .putBoolean("show_camera_event", showCameraEvent)
+                            .putBoolean("sys_bt_events", sysBtEvents)
+                            .putBoolean("sys_ringer_events", sysRingerEvents)
+                            .putBoolean("sys_bat_events", sysBatEvents)
+                            .putInt("system_event_sec", systemEventSec)
                             .putInt("collapse_delay_sec", collapseDelaySec)
                             .putInt("event_hide_sec", eventHideSec)
                             .putInt("faceid_hide_ds", faceIdHideDs)
@@ -1346,7 +1420,7 @@ class NowBarModule : IXposedHookLoadPackage {
                             append("Keyguard: $isKeyguardShowing | Occluded: $isKeyguardOccluded\n")
                             append("Dozing: $isDozing | DozeAmt: $dozeAmount | DispState: $dispState\n")
                             append("ShadeState: $statusBarState | Expanded: $isCardExpanded\n")
-                            append("ShadeOpen: $isShadeExpanded | QsOpen: $isQsExpanded | Hooks: $shadeHooksMatched | FaceHooks: $faceHooksMatched | CanSkip: $canSkipBouncer\n")
+                            append("ShadeOpen: $isShadeExpanded | QsOpen: $isQsExpanded | ShadeWin: $isShadeWinExpanded | Hooks: $shadeHooksMatched | FaceHooks: $faceHooksMatched | CanSkip: $canSkipBouncer\n")
                             append("LastFaceEvent: $lastFaceEvent\n")
                             append("Allowed Apps: ${AxDynamicBarHooks.allowedApps.size}\n")
                             append("Last Error: $lastError")
@@ -1448,7 +1522,7 @@ class NowBarModule : IXposedHookLoadPackage {
 
     private fun showTransientSystemEvent(id: String, title: String, subtitle: String, iconType: String) {
         val view = pillView ?: return
-        val durMs = eventHideSec * 1000L
+        val durMs = systemEventSec * 1000L
         temporarilyHidden = false
         view.updateCard(NowBarCard.SystemEvent(id, title, subtitle, iconType))
         smartPeekUntilMs = SystemClock.elapsedRealtime() + durMs
@@ -1516,7 +1590,7 @@ class NowBarModule : IXposedHookLoadPackage {
 
         val hiddenForFg = !isKeyguardShowing && isTopAppMatchingCard(ctx, view)
         val hiddenForLockApp = isKeyguardShowing && (view.getTopCardPackage()?.let { hideLockApps.contains(it) } == true)
-        val anyShadeOpen = isShadeExpanded || isQsExpanded || statusBarState == 2
+        val anyShadeOpen = isShadeExpanded || isQsExpanded || isShadeWinExpanded || statusBarState == 2
         val isRealLockScreen = isKeyguardShowing && !isAodOrOff && !isKeyguardOccluded && !isBouncerShowing && !hiddenForLockApp && !anyShadeOpen && !temporarilyHidden
         val isUnlockedStatusBar = !isKeyguardShowing && !isAodOrOff && !anyShadeOpen && !hiddenForFg && statusBarPill && view.hasStatusBarOngoingCard() && !temporarilyHidden
         val isSmartUnlocked = !isKeyguardShowing && !isAodOrOff && !anyShadeOpen && !hiddenForFg && (showOnHome || statusBarPill) && !temporarilyHidden &&
